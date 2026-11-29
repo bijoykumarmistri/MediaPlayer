@@ -189,39 +189,72 @@ fun MainMediaPlayerScreen(
     val latestSettingsManager by rememberUpdatedState(settingsManager)
 
     // Keep playerManager and videoViewModel synchronized across all screens & bottom mini player
-    DisposableEffect(videoViewModel) {
-        videoViewModel.onIsPlayingChanged = { playing ->
+    DisposableEffect(videoViewModel, playerManager) {
+        val playingChangedCb: (Boolean) -> Unit = { playing ->
             playerManager.setVideoPlaying(playing)
         }
-        videoViewModel.onProgressUpdate = { posMs, durMs ->
+        val progressUpdateCb: (Long, Long) -> Unit = { posMs, durMs ->
             playerManager.updateVideoPosition(posMs, durMs)
         }
-        videoViewModel.onPositionUpdate = { posMs, durMs ->
+        val positionUpdateCb: (Long, Long) -> Unit = { posMs, durMs ->
             playerManager.updateVideoPosition(posMs, durMs)
             latestCurrentItem?.takeIf { it.isVideo }?.id?.let { mediaId ->
                 playerManager.saveVideoPlaybackPosition(mediaId, posMs, durMs)
             }
         }
-        videoViewModel.onEndOfFileReached = {
+        val endOfFileCb: () -> Unit = {
             if (latestSettingsManager.autoPlayNextVideo) {
                 playerManager.playNextVideo()
             }
         }
-        playerManager.onToggleVideoPlayPause = { videoViewModel.togglePlayPause() }
-        playerManager.onPauseVideo = { videoViewModel.pausePlayback() }
-        playerManager.onStopVideo = {
+        val toggleCb: () -> Unit = { videoViewModel.togglePlayPause() }
+        val pauseCb: () -> Unit = { videoViewModel.pausePlayback() }
+        val stopCb: () -> Unit = {
             videoViewModel.stopPlayback(releaseEngine = true)
-            playerManager.clearVideoCallbacks()
             playerManager.setVideoPlaying(playing = false)
         }
-        playerManager.onSeekVideoRelative = { deltaSec -> videoViewModel.seekRelative(deltaSec) }
-        playerManager.onSeekVideoAbsolute = { posMs -> videoViewModel.seekTo(posMs / 1000.0) }
+        val seekRelCb: (Double) -> Unit = { deltaSec -> videoViewModel.seekRelative(deltaSec) }
+        val seekAbsCb: (Long) -> Unit = { posMs -> videoViewModel.seekTo(posMs / 1000.0) }
+
+        videoViewModel.onIsPlayingChanged = playingChangedCb
+        videoViewModel.onProgressUpdate = progressUpdateCb
+        videoViewModel.onPositionUpdate = positionUpdateCb
+        videoViewModel.onEndOfFileReached = endOfFileCb
+
+        playerManager.onToggleVideoPlayPause = toggleCb
+        playerManager.onPauseVideo = pauseCb
+        playerManager.onStopVideo = stopCb
+        playerManager.onSeekVideoRelative = seekRelCb
+        playerManager.onSeekVideoAbsolute = seekAbsCb
+
         onDispose {
-            videoViewModel.onIsPlayingChanged = null
-            videoViewModel.onProgressUpdate = null
-            videoViewModel.onPositionUpdate = null
-            videoViewModel.onEndOfFileReached = null
-            playerManager.clearVideoCallbacks()
+            if (videoViewModel.onIsPlayingChanged === playingChangedCb) {
+                videoViewModel.onIsPlayingChanged = null
+            }
+            if (videoViewModel.onProgressUpdate === progressUpdateCb) {
+                videoViewModel.onProgressUpdate = null
+            }
+            if (videoViewModel.onPositionUpdate === positionUpdateCb) {
+                videoViewModel.onPositionUpdate = null
+            }
+            if (videoViewModel.onEndOfFileReached === endOfFileCb) {
+                videoViewModel.onEndOfFileReached = null
+            }
+            if (playerManager.onToggleVideoPlayPause === toggleCb) {
+                playerManager.onToggleVideoPlayPause = null
+            }
+            if (playerManager.onPauseVideo === pauseCb) {
+                playerManager.onPauseVideo = null
+            }
+            if (playerManager.onStopVideo === stopCb) {
+                playerManager.onStopVideo = null
+            }
+            if (playerManager.onSeekVideoRelative === seekRelCb) {
+                playerManager.onSeekVideoRelative = null
+            }
+            if (playerManager.onSeekVideoAbsolute === seekAbsCb) {
+                playerManager.onSeekVideoAbsolute = null
+            }
         }
     }
 

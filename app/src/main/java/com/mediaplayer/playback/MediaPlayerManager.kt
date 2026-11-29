@@ -613,11 +613,11 @@ class MediaPlayerManager(
         // Stop video playback completely to eliminate any audio overlapping
         videoServiceStartJob?.cancel()
         videoServiceStartJob = null
+        videoStartPositionOverride = null
         releaseWakeLock()
         onStopVideo?.invoke() ?: onPauseVideo?.invoke()
         _isVideoPlaying.value = false
         _videoDimensions.value = null
-        clearVideoCallbacks()
 
         // For audio playback: ensure UniversalMediaPlaybackService is running so notification and lockscreen controls are active.
         try {
@@ -754,9 +754,9 @@ class MediaPlayerManager(
         if (_currentMediaItem.value?.isVideo == true) {
             videoServiceStartJob?.cancel()
             videoServiceStartJob = null
+            videoStartPositionOverride = null
             releaseWakeLock()
             onStopVideo?.invoke() ?: onPauseVideo?.invoke()
-            clearVideoCallbacks()
             _currentMediaItem.value = null
             _isPlaying.value = false
             _isVideoPlaying.value = false
@@ -807,7 +807,6 @@ class MediaPlayerManager(
             onStopVideo?.invoke() ?: onPauseVideo?.invoke()
             _isVideoPlaying.value = false
             _videoDimensions.value = null
-            clearVideoCallbacks()
         }
         try {
             val serviceIntent = Intent(appContext, UniversalMediaPlaybackService::class.java)
@@ -869,8 +868,12 @@ class MediaPlayerManager(
     fun stop() {
         videoServiceStartJob?.cancel()
         videoServiceStartJob = null
+        videoStartPositionOverride = null
         releaseWakeLock()
         stopProgressPolling()
+        if (_currentMediaItem.value?.isVideo == true || _isVideoPlaying.value) {
+            onStopVideo?.invoke() ?: onPauseVideo?.invoke()
+        }
         _player?.let { p ->
             p.stop()
             p.clearMediaItems()
@@ -879,8 +882,10 @@ class MediaPlayerManager(
         _currentMediaItem.value = null
         _audioStreamInfo.value = null
         _isPlaying.value = false
+        _isVideoPlaying.value = false
+        _videoDimensions.value = null
+        currentNotifiedDurationMs = 0L
         _currentPositionMs.value = 0L
-        clearVideoCallbacks()
         forwardingPlayer?.notifyStateChanged()
         UniversalMediaPlaybackService.stopIfRunning()
     }

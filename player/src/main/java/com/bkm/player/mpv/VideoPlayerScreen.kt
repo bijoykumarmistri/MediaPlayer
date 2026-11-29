@@ -516,6 +516,14 @@ fun VideoPlayerScreen(
         }
     }
 
+    // Prepare engine synchronously before AndroidView/MpvSurfaceCanvas attaches when opening a new URI
+    remember(initialUri) {
+        if (initialUri != null && initialUri != viewModel.currentLoadedUri) {
+            viewModel.engine.prepareForNewMedia()
+        }
+        initialUri
+    }
+
     // Handle initialUri playback on startup
     LaunchedEffect(initialUri, initialTitle) {
         if (initialUri != null) {

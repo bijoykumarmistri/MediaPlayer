@@ -312,6 +312,7 @@ class PlayerViewModel : ViewModel() {
         }
         currentLoadedUri = uri
         openDocumentJob?.cancel()
+        engine.prepareForNewMedia()
         hasTriggeredEofForCurrentMedia = false
         val displayName = titleHint?.ifBlank { null } ?: resolveDisplayName(context, uri)
         _progressState.value = PlaybackProgressState(

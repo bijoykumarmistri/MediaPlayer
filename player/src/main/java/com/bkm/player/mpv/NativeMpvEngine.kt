@@ -196,6 +196,9 @@ class NativeMpvEngine(
     @Volatile
     private var hasFileLoadedForSurfaceRefresh: Boolean = false
 
+    @Volatile
+    private var isPreparingNewMedia: Boolean = false
+
     private val engineLock = Any()
     private val loadStateLock = Any()
     private var nextLoadSeq: Long = 0L
@@ -380,6 +383,16 @@ class NativeMpvEngine(
     }
 
     /**
+     * Marks that a new media item is about to be opened so any synchronous surface attach
+     * occurring before `loadfile` does not re-enable video output or seek the outgoing media.
+     */
+    fun prepareForNewMedia() {
+        isPreparingNewMedia = true
+        hasFileLoadedForSurfaceRefresh = false
+        cancelPausedSurfaceRefresh()
+    }
+
+    /**
      * Binds libmpv's OpenGL ES video output to a [SurfaceView] via its [SurfaceHolder].
      */
     fun attachToSurfaceView(surfaceView: SurfaceView) {
@@ -508,14 +521,12 @@ class NativeMpvEngine(
 
     private fun attachSurfaceInternal(holder: SurfaceHolder, width: Int, height: Int) {
         if (!holder.surface.isValid) return
+        val queued = pendingMediaPath
+        val queuedStart = pendingStartPositionMs
+        val deferVideoActivationForNewMedia = isPreparingNewMedia && queued == null
         try {
             MPVLib.attachSurface(holder.surface)
             isSurfaceAttached.set(true)
-            MPVLib.setPropertyString("vo", "gpu")
-            MPVLib.setPropertyString("gpu-context", "android")
-            MPVLib.setPropertyString("opengl-es", "yes")
-            MPVLib.setPropertyString("vid", "auto")
-            MPVLib.setPropertyString("hwdec", currentDecoderMode.hwdecValue)
 
             val w = if (width > 0) width else {
                 val fWidth = holder.surfaceFrame.width()
@@ -531,20 +542,26 @@ class NativeMpvEngine(
                 MPVLib.setPropertyString("android-surface-size", "${w}x${h}")
             }
 
-            // Restore resize mode on newly attached surface
-            applyResizeModeInternal(currentResizeMode)
+            if (!deferVideoActivationForNewMedia) {
+                MPVLib.setPropertyString("vo", "gpu")
+                MPVLib.setPropertyString("gpu-context", "android")
+                MPVLib.setPropertyString("opengl-es", "yes")
+                MPVLib.setPropertyString("vid", "auto")
+                MPVLib.setPropertyString("hwdec", currentDecoderMode.hwdecValue)
+
+                // Restore resize mode on newly attached surface
+                applyResizeModeInternal(currentResizeMode)
+            }
         } catch (e: Exception) {
             Log.e(TAG, "Error attaching surface to libmpv", e)
             MpvDiagnosticLogger.log("MPV", "Error attaching surface: ${e.message}")
         }
 
-        val queued = pendingMediaPath
-        val queuedStart = pendingStartPositionMs
         if (queued != null) {
             pendingMediaPath = null
             pendingStartPositionMs = 0L
             loadPathInternal(queued, queuedStart)
-        } else if (hasFileLoadedForSurfaceRefresh) {
+        } else if (hasFileLoadedForSurfaceRefresh && !deferVideoActivationForNewMedia) {
             // Force redraw/refresh on newly attached surface if video is already loaded
             try {
                 MPVLib.command(arrayOf("seek", "0", "relative+exact"))
@@ -623,6 +640,7 @@ class NativeMpvEngine(
                 MpvDiagnosticLogger.log("MPV", "Recovered expired SAF URI via primary storage fallback")
                 recovered
             } else {
+                isPreparingNewMedia = false
                 Log.e(TAG, "Permission denied opening URI: $uri", se)
                 MpvDiagnosticLogger.log("MPV", "Permission denied opening URI (scheme=${scheme ?: "unknown"}): ${se.message}")
                 mainHandler.post {
@@ -631,6 +649,7 @@ class NativeMpvEngine(
                 return false
             }
         } catch (t: Throwable) {
+            isPreparingNewMedia = false
             Log.e(TAG, "Failed to open content URI: $uri", t)
             MpvDiagnosticLogger.log("MPV", "Failed opening URI (scheme=${scheme ?: "unknown"}): ${t.javaClass.simpleName}: ${t.message}")
             mainHandler.post { listener.onError("Failed to open video: ${t.localizedMessage ?: "Unknown error"}") }
@@ -638,6 +657,7 @@ class NativeMpvEngine(
         }
 
         if (pfd == null) {
+            isPreparingNewMedia = false
             MpvDiagnosticLogger.log("MPV", "Null ParcelFileDescriptor for URI (scheme=${scheme ?: "unknown"})")
             mainHandler.post { listener.onError("Unable to open file descriptor for selected video.") }
             return false
@@ -664,6 +684,7 @@ class NativeMpvEngine(
 
             true
         } catch (t: Throwable) {
+            isPreparingNewMedia = false
             Log.e(TAG, "Failed to prepare file descriptor for URI: $uri", t)
             MpvDiagnosticLogger.log("MPV", "Failed detaching fd for URI: ${t.javaClass.simpleName}: ${t.message}")
             mainHandler.post { listener.onError("Failed to open video: ${t.localizedMessage ?: "Unknown error"}") }
@@ -755,6 +776,7 @@ class NativeMpvEngine(
             activePlayingFd = fdToActivate
         }
         hasFileLoadedForSurfaceRefresh = false
+        isPreparingNewMedia = false
         hasAutoFallenBackForCurrentLoad = false
         lastObservedHwdec = ""
         aiImageReaderTracker.reset()
@@ -780,14 +802,19 @@ class NativeMpvEngine(
         if (isSurfaceAttached.get()) {
             try {
                 MPVLib.setPropertyString("vo", "gpu")
+                MPVLib.setPropertyString("gpu-context", "android")
+                MPVLib.setPropertyString("opengl-es", "yes")
                 MPVLib.setPropertyString("vid", "auto")
                 MPVLib.setPropertyString("hwdec", currentDecoderMode.hwdecValue)
                 val view = surfaceViewRef?.get()
                 val w = view?.width ?: 0
                 val h = view?.height ?: 0
                 if (w > 0 && h > 0) {
+                    lastSurfaceWidth = w
+                    lastSurfaceHeight = h
                     MPVLib.setPropertyString("android-surface-size", "${w}x${h}")
                 }
+                applyResizeModeInternal(currentResizeMode)
             } catch (e: Exception) {
                 Log.w(TAG, "Failed setting options before loadfile: ${e.message}")
             }
@@ -902,6 +929,7 @@ class NativeMpvEngine(
         cancelPausedSurfaceRefresh()
         isPausedState = true
         hasFileLoadedForSurfaceRefresh = false
+        isPreparingNewMedia = false
         lastObservedHwdec = ""
         try {
             MPVLib.setPropertyBoolean("pause", true)
@@ -1323,6 +1351,7 @@ class NativeMpvEngine(
             }
             isPausedState = false
             hasFileLoadedForSurfaceRefresh = false
+            isPreparingNewMedia = false
             lastObservedHwdec = ""
             lastVideoWidth = 0
             lastVideoHeight = 0
