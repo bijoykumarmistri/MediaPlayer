@@ -7,8 +7,12 @@ import android.text.format.DateUtils
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -16,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -38,7 +43,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.Launch
 import androidx.compose.material.icons.rounded.Clear
-import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteOutline
@@ -90,9 +94,11 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -105,6 +111,11 @@ import coil.Coil
 import coil.annotation.ExperimentalCoilApi
 import com.mediaplayer.distribution.DistributionPlatform
 import com.mediaplayer.playback.StreamHistoryItem
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.reducedMotionFadeTransform
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 import com.mediaplayer.util.AppUpdateManager
 import com.mediaplayer.util.AudioArtworkFetcher
 import com.mediaplayer.util.DiagnosticLogManager
@@ -138,8 +149,6 @@ fun MediaHubPage(
     var streamTitleInput by remember { mutableStateOf("") }
     var isVideoStream by remember { mutableStateOf(true) }
     var userPinnedStreamType by remember { mutableStateOf(false) }
-    var detectedClipboardUrl by remember { mutableStateOf<String?>(null) }
-    var clipboardBannerDismissed by remember { mutableStateOf(false) }
 
     val currentVersion = remember { AppUpdateManager.getCurrentVersionName(context) }
 
@@ -151,24 +160,6 @@ fun MediaHubPage(
             cacheBytes = withContext(Dispatchers.IO) {
                 calculateDirSize(File(context.cacheDir, "coil_cache"))
             }
-        }
-    }
-
-    @Suppress("HttpUrlsUsage")
-    LaunchedEffect(selectedTab) {
-        if (selectedTab != 1) return@LaunchedEffect
-        try {
-            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-            val itemText = clipboard?.primaryClip?.getItemAt(0)?.text?.toString()?.trim()
-            if (!itemText.isNullOrBlank() &&
-                (itemText.startsWith("http://", ignoreCase = true) ||
-                    itemText.startsWith("https://", ignoreCase = true) ||
-                    itemText.startsWith("rtsp://", ignoreCase = true) ||
-                    itemText.startsWith("rtmp://", ignoreCase = true))
-            ) {
-                detectedClipboardUrl = itemText
-            }
-        } catch (_: Exception) {
         }
     }
 
@@ -223,9 +214,23 @@ fun MediaHubPage(
 
         Spacer(modifier = Modifier.height(16.dp))
 
+        val isReducedMotion = LocalReducedMotion.current
+        val hubFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val hubFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
         AnimatedContent(
             targetState = selectedTab,
-            transitionSpec = { fadeIn() togetherWith fadeOut() },
+            transitionSpec = {
+                if (isReducedMotion) {
+                    reducedMotionFadeTransform()
+                } else {
+                    fadeIn(hubFadeIn) togetherWith fadeOut(hubFadeOut)
+                }
+            },
+            modifier = if (isReducedMotion) {
+                Modifier
+            } else {
+                Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+            },
             label = "MediaHubTabContent"
         ) { tab ->
             when (tab) {
@@ -278,8 +283,6 @@ fun MediaHubPage(
                             userPinnedStreamType = true
                             isVideoStream = isVid
                         },
-                        detectedClipboardUrl = if (clipboardBannerDismissed) null else detectedClipboardUrl,
-                        onDismissClipboardBanner = { clipboardBannerDismissed = true },
                         onPasteClipboard = {
                             try {
                                 val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
@@ -470,7 +473,6 @@ private fun SourcesAndStorageTab(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(enabled = !isClearingCache && cacheBytes > 0L) { onClearCache() }
                     .padding(horizontal = 14.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -507,18 +509,44 @@ private fun SourcesAndStorageTab(
                         fontSize = 11.sp
                     )
                 }
+                val cacheHaptic = LocalHapticFeedback.current
+                val clearInteraction = remember { MutableInteractionSource() }
+                val clearCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = clearInteraction,
+                    defaultRadius = 10.dp,
+                    pressedRadius = 15.dp,
+                    enabled = !isClearingCache
+                )
+                val clearBg by animateExpressiveColorAsState(
+                    targetValue = if (cacheBytes > 0L) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    label = "cacheClearBg"
+                )
+                val clearFg by animateExpressiveColorAsState(
+                    targetValue = if (cacheBytes > 0L) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    label = "cacheClearFg"
+                )
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
-                    color = if (cacheBytes > 0L) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = RoundedCornerShape(clearCorner),
+                    color = clearBg,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable(enabled = !isClearingCache) { onClearCache() }
+                        .expressivePressScale(clearInteraction, enabled = !isClearingCache, pressedScale = 0.93f)
+                        .clip(RoundedCornerShape(clearCorner))
+                        .clickable(
+                            interactionSource = clearInteraction,
+                            indication = androidx.compose.material3.ripple(),
+                            enabled = !isClearingCache
+                        ) {
+                            if (cacheBytes > 0L) {
+                                cacheHaptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            }
+                            onClearCache()
+                        }
                 ) {
                     Text(
                         text = if (isClearingCache) "Clearing..." else "Clear",
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (cacheBytes > 0L) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = clearFg,
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                     )
                 }
@@ -535,8 +563,6 @@ private fun StreamHubTab(
     onTitleChange: (String) -> Unit,
     isVideoStream: Boolean,
     onStreamTypeChange: (Boolean) -> Unit,
-    detectedClipboardUrl: String?,
-    onDismissClipboardBanner: () -> Unit,
     onPasteClipboard: () -> Unit,
     onPlayCurrent: () -> Unit,
     recentStreams: List<StreamHistoryItem>,
@@ -556,64 +582,15 @@ private fun StreamHubTab(
         com.bkm.player.mpv.NativeMpvEngine.isLikelyWebPageUrl(streamUrlInput)
     }
 
-    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-        // Smart Clipboard Banner
-        AnimatedVisibility(visible = (detectedClipboardUrl != null) && streamUrlInput.isBlank()) {
-            detectedClipboardUrl?.let { clipUrl ->
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.tertiaryContainer),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.5f))
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onUrlChange(clipUrl) }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentPaste,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Link detected in clipboard",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                            Text(
-                                text = clipUrl,
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.8f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        TextButton(onClick = { onUrlChange(clipUrl) }) {
-                            Text("Paste", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                        }
-                        IconButton(
-                            onClick = onDismissClipboardBanner,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Dismiss",
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(16.dp)
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
+    val isReducedMotion = LocalReducedMotion.current
+    Column(
+        modifier = if (isReducedMotion) {
+            Modifier
+        } else {
+            Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+        },
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
         // Main Stream Composer Card
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -699,7 +676,21 @@ private fun StreamHubTab(
                     )
                 )
 
-                AnimatedVisibility(visible = showWebPageWarning) {
+                AnimatedVisibility(
+                    visible = showWebPageWarning,
+                    enter = if (isReducedMotion) {
+                        fadeIn(tween(120))
+                    } else {
+                        expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) +
+                            fadeIn(MaterialTheme.motionScheme.fastEffectsSpec())
+                    },
+                    exit = if (isReducedMotion) {
+                        fadeOut(tween(100))
+                    } else {
+                        shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) +
+                            fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                    }
+                ) {
                     Surface(
                         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.7f),
                         shape = RoundedCornerShape(12.dp),
@@ -790,18 +781,27 @@ private fun StreamHubTab(
                     )
                 }
 
+                val playStreamInteraction = remember { MutableInteractionSource() }
+                val playStreamCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = playStreamInteraction,
+                    defaultRadius = 14.dp,
+                    pressedRadius = 20.dp,
+                    enabled = streamUrlInput.isNotBlank()
+                )
                 Button(
                     onClick = dismissKeyboardAndPlayCurrent,
+                    interactionSource = playStreamInteraction,
                     enabled = streamUrlInput.isNotBlank(),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
                         disabledContainerColor = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.5f)
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(playStreamCorner),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
+                        .expressivePressScale(playStreamInteraction, enabled = streamUrlInput.isNotBlank(), pressedScale = 0.97f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
@@ -835,8 +835,12 @@ private fun StreamHubTab(
                     letterSpacing = 1.sp
                 )
                 if (recentStreams.isNotEmpty()) {
+                    val haptic = LocalHapticFeedback.current
                     TextButton(
-                        onClick = onClearAllRecentStreams,
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onClearAllRecentStreams()
+                        },
                         modifier = Modifier.height(30.dp)
                     ) {
                         Text(
@@ -849,146 +853,171 @@ private fun StreamHubTab(
                 }
             }
 
-            if (recentStreams.isEmpty()) {
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp),
-                        verticalAlignment = Alignment.CenterVertically
+            val streamsFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val streamsFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = recentStreams.isEmpty(),
+                transitionSpec = {
+                    if (isReducedMotion) reducedMotionFadeTransform()
+                    else fadeIn(streamsFadeIn) togetherWith fadeOut(streamsFadeOut)
+                },
+                modifier = if (isReducedMotion) {
+                    Modifier
+                } else {
+                    Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                },
+                label = "RecentStreamsStateTransition"
+            ) { isEmpty ->
+                if (isEmpty) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                        shape = RoundedCornerShape(18.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .size(40.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.surfaceContainerHigh),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.History,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Column {
-                            Text(
-                                text = "No recent streams yet",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "Played URLs will be saved here for 1-tap replay or editing.",
-                                fontSize = 11.sp,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-                ) {
-                    recentStreams.forEachIndexed { index, item ->
-                        if (index > 0) {
-                            HubRowDivider()
-                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    focusManager.clearFocus()
-                                    keyboardController?.hide()
-                                    onPlayRecent(item)
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                                .padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(38.dp)
+                                    .size(40.dp)
                                     .clip(CircleShape)
-                                    .background(
-                                        if (item.isVideo) MaterialTheme.colorScheme.primaryContainer
-                                        else MaterialTheme.colorScheme.secondaryContainer
-                                    ),
+                                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = if (item.isVideo) Icons.Rounded.Movie else Icons.Rounded.MusicNote,
+                                    imageVector = Icons.Rounded.History,
                                     contentDescription = null,
-                                    tint = if (item.isVideo) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.size(18.dp)
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-
                             Spacer(modifier = Modifier.width(12.dp))
-
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column {
                                 Text(
-                                    text = item.title,
+                                    text = "No recent streams yet",
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurface
                                 )
                                 Text(
-                                    text = item.url,
+                                    text = "Played URLs will be saved here for 1-tap replay or editing.",
                                     fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
-                                if (item.timestamp > 0L) {
-                                    val relTime = remember(item.timestamp) {
-                                        DateUtils.getRelativeTimeSpanString(
-                                            item.timestamp,
-                                            System.currentTimeMillis(),
-                                            DateUtils.MINUTE_IN_MILLIS,
-                                            DateUtils.FORMAT_ABBREV_RELATIVE
-                                        ).toString()
+                            }
+                        }
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (isReducedMotion) Modifier
+                                else Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                            )
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
+                    ) {
+                        recentStreams.forEachIndexed { index, item ->
+                            if (index > 0) {
+                                HubRowDivider()
+                            }
+                            val recentRowInteraction = remember { MutableInteractionSource() }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .expressivePressScale(recentRowInteraction, pressedScale = 0.985f)
+                                    .clickable(
+                                        interactionSource = recentRowInteraction,
+                                        indication = androidx.compose.material3.ripple()
+                                    ) {
+                                        focusManager.clearFocus()
+                                        keyboardController?.hide()
+                                        onPlayRecent(item)
                                     }
-                                    Text(
-                                        text = "${if (item.isVideo) "Video" else "Audio"} • $relTime",
-                                        fontSize = 10.sp,
-                                        color = MaterialTheme.colorScheme.primary
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (item.isVideo) MaterialTheme.colorScheme.primaryContainer
+                                            else MaterialTheme.colorScheme.secondaryContainer
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (item.isVideo) Icons.Rounded.Movie else Icons.Rounded.MusicNote,
+                                        contentDescription = null,
+                                        tint = if (item.isVideo) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(18.dp)
                                     )
                                 }
-                            }
 
-                            IconButton(
-                                onClick = { onEditRecent(item) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Edit,
-                                    contentDescription = "Edit in URL field",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = { onDeleteRecentStream(item.url) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteOutline,
-                                    contentDescription = "Remove",
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = item.title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontSize = 13.sp,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = item.url,
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (item.timestamp > 0L) {
+                                        val relTime = remember(item.timestamp) {
+                                            DateUtils.getRelativeTimeSpanString(
+                                                item.timestamp,
+                                                System.currentTimeMillis(),
+                                                DateUtils.MINUTE_IN_MILLIS,
+                                                DateUtils.FORMAT_ABBREV_RELATIVE
+                                            ).toString()
+                                        }
+                                        Text(
+                                            text = "${if (item.isVideo) "Video" else "Audio"} • $relTime",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.primary
+                                        )
+                                    }
+                                }
+
+                                IconButton(
+                                    onClick = { onEditRecent(item) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Edit,
+                                        contentDescription = "Edit in URL field",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDeleteRecentStream(item.url) },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.DeleteOutline,
+                                        contentDescription = "Remove",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1018,12 +1047,22 @@ private fun StreamHubTab(
                     Triple("Akamai Live (HLS)", "https://cph-p2p-msl.akamaized.net/hls/live/2000341/test/master.m3u8", true),
                     Triple("Web Radio Test", "https://stream.zeno.fm/f3wvbbqmdg8uv", false)
                 ).forEach { (title, url, isVid) ->
+                    val sampleInteraction = remember { MutableInteractionSource() }
+                    val sampleCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = sampleInteraction,
+                        defaultRadius = 12.dp,
+                        pressedRadius = 18.dp
+                    )
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .expressivePressScale(sampleInteraction, pressedScale = 0.94f)
+                            .clip(RoundedCornerShape(sampleCorner))
                             .background(MaterialTheme.colorScheme.surfaceContainer)
-                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                            .clickable {
+                            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(sampleCorner))
+                            .clickable(
+                                interactionSource = sampleInteraction,
+                                indication = androidx.compose.material3.ripple()
+                            ) {
                                 onUrlChange(url)
                                 onTitleChange(title)
                                 onStreamTypeChange(isVid)
@@ -1178,6 +1217,12 @@ private fun AboutAppSection(
 
                 Spacer(modifier = Modifier.height(14.dp))
 
+                val checkUpdateInteraction = remember { MutableInteractionSource() }
+                val checkUpdateCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = checkUpdateInteraction,
+                    defaultRadius = 14.dp,
+                    pressedRadius = 20.dp
+                )
                 Button(
                     onClick = {
                         if (!isCheckingUpdate) {
@@ -1207,14 +1252,16 @@ private fun AboutAppSection(
                             }
                         }
                     },
+                    interactionSource = checkUpdateInteraction,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(checkUpdateCorner),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
+                        .expressivePressScale(checkUpdateInteraction, pressedScale = 0.96f)
                 ) {
                     if (isCheckingUpdate) {
                         CircularProgressIndicator(
@@ -1241,16 +1288,19 @@ private fun AboutAppSection(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val primaryActInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = {
                             DistributionPlatform.openPrimaryAction(context)
                         },
+                        interactionSource = primaryActInteraction,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
+                            .expressivePressScale(primaryActInteraction, pressedScale = 0.96f)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Launch,
@@ -1266,6 +1316,7 @@ private fun AboutAppSection(
                         )
                     }
 
+                    val shareInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = {
                             try {
@@ -1281,12 +1332,14 @@ private fun AboutAppSection(
                             } catch (_: Exception) {
                             }
                         },
+                        interactionSource = shareInteraction,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
+                            .expressivePressScale(shareInteraction, pressedScale = 0.96f)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Share,
@@ -1356,6 +1409,7 @@ private fun AboutAppSection(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val logsInteraction = remember { MutableInteractionSource() }
                 OutlinedButton(
                     onClick = {
                         if (!isExportingLogs) {
@@ -1383,12 +1437,14 @@ private fun AboutAppSection(
                             }
                         }
                     },
+                    interactionSource = logsInteraction,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(44.dp)
+                        .expressivePressScale(logsInteraction, pressedScale = 0.96f)
                 ) {
                     if (isExportingLogs) {
                         CircularProgressIndicator(
@@ -1461,10 +1517,16 @@ private fun HubActionRow(
     trailingBadge: String? = null,
     onClick: () -> Unit,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .expressivePressScale(interactionSource = interactionSource, pressedScale = 0.98f)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -1532,11 +1594,30 @@ private fun HubTabItem(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val tabCorner by rememberExpressivePressCornerRadius(
+        interactionSource = interactionSource,
+        defaultRadius = 12.dp,
+        pressedRadius = 16.dp
+    )
+    val tabBg by animateExpressiveColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+        label = "hubTabBg"
+    )
+    val tabContentColor by animateExpressiveColorAsState(
+        targetValue = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+        label = "hubTabContentColor"
+    )
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(if (selected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
-            .clickable(onClick = onClick)
+            .expressivePressScale(interactionSource = interactionSource, pressedScale = 0.96f)
+            .clip(RoundedCornerShape(tabCorner))
+            .background(tabBg)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onClick
+            )
             .padding(vertical = 10.dp, horizontal = 6.dp),
         contentAlignment = Alignment.Center
     ) {
@@ -1547,7 +1628,7 @@ private fun HubTabItem(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                tint = tabContentColor,
                 modifier = Modifier.size(16.dp)
             )
             Spacer(modifier = Modifier.width(6.dp))
@@ -1555,7 +1636,7 @@ private fun HubTabItem(
                 text = title,
                 fontSize = 12.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                color = tabContentColor,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )

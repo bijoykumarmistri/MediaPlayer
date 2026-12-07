@@ -29,11 +29,15 @@ class AppSettingsManager(context: Context) {
         const val KEY_HIGH_REFRESH_RATE = "pref_high_refresh_rate"
         const val KEY_MUSIC_TIME_VIEW_REMAINING = "pref_music_time_view_remaining"
         const val KEY_PITCH_BLACK_THEME = "pref_pitch_black_theme"
+        const val KEY_THEME_MODE = "pref_theme_mode"
         const val KEY_AUTO_ROTATE_VIDEO = "pref_auto_rotate_video"
         const val KEY_AUTO_PLAY_NEXT_VIDEO = "pref_auto_play_next_video"
 
         private val _pitchBlackState = MutableStateFlow(false)
         private val pitchBlackInitialized = AtomicBoolean(false)
+
+        private val _themeModeState = MutableStateFlow("SYSTEM")
+        private val themeModeInitialized = AtomicBoolean(false)
 
         fun pitchBlackThemeFlow(context: Context): StateFlow<Boolean> {
             if (pitchBlackInitialized.compareAndSet(false, true)) {
@@ -41,6 +45,14 @@ class AppSettingsManager(context: Context) {
                 _pitchBlackState.value = prefs.getBoolean(KEY_PITCH_BLACK_THEME, false)
             }
             return _pitchBlackState.asStateFlow()
+        }
+
+        fun themeModeFlow(context: Context): StateFlow<String> {
+            if (themeModeInitialized.compareAndSet(false, true)) {
+                val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                _themeModeState.value = prefs.getString(KEY_THEME_MODE, "SYSTEM") ?: "SYSTEM"
+            }
+            return _themeModeState.asStateFlow()
         }
     }
 
@@ -50,6 +62,14 @@ class AppSettingsManager(context: Context) {
             prefs.edit { putBoolean(KEY_PITCH_BLACK_THEME, value) }
             pitchBlackInitialized.set(true)
             _pitchBlackState.value = value
+        }
+
+    var themeMode: String
+        get() = prefs.getString(KEY_THEME_MODE, "SYSTEM") ?: "SYSTEM"
+        set(value) {
+            prefs.edit { putString(KEY_THEME_MODE, value) }
+            themeModeInitialized.set(true)
+            _themeModeState.value = value
         }
 
     var defaultDecoderMode: String

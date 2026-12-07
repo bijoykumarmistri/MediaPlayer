@@ -3,138 +3,149 @@ package com.mediaplayer.ui.theme
 import android.app.Activity
 import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 
-private val DarkColorScheme = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = DarkSecondary,
-    onSecondary = DarkOnSecondary,
-    secondaryContainer = DarkSecondaryContainer,
-    onSecondaryContainer = DarkOnSecondaryContainer,
-    tertiary = DarkTertiary,
-    onTertiary = DarkOnTertiary,
-    tertiaryContainer = DarkTertiaryContainer,
-    onTertiaryContainer = DarkOnTertiaryContainer,
-    background = DarkBackground,
-    onBackground = DarkOnBackground,
-    surface = DarkSurface,
-    onSurface = DarkOnSurface,
-    surfaceVariant = DarkSurfaceVariant,
-    onSurfaceVariant = DarkOnSurfaceVariant,
-    surfaceContainerLowest = Color(0xFF0C0E13),
-    surfaceContainerLow = Color(0xFF191B20),
-    surfaceContainer = Color(0xFF1D1F24),
-    surfaceContainerHigh = Color(0xFF282A2F),
-    surfaceContainerHighest = Color(0xFF33353A),
-    outline = DarkOutline,
-    outlineVariant = DarkOutlineVariant,
+enum class AppThemeMode {
+    SYSTEM,
+    LIGHT,
+    DARK;
+
+    companion object {
+        fun fromPreference(value: String?): AppThemeMode = when (value?.uppercase()) {
+            "LIGHT" -> LIGHT
+            "DARK" -> DARK
+            else -> SYSTEM
+        }
+    }
+}
+
+private val BrandDarkColorScheme = darkColorScheme(
+    primary = BrandDarkPrimary,
+    onPrimary = BrandDarkOnPrimary,
+    primaryContainer = BrandDarkPrimaryContainer,
+    onPrimaryContainer = BrandDarkOnPrimaryContainer,
+    secondary = BrandDarkSecondary,
+    onSecondary = BrandDarkOnSecondary,
+    secondaryContainer = BrandDarkSecondaryContainer,
+    onSecondaryContainer = BrandDarkOnSecondaryContainer,
+    tertiary = BrandDarkTertiary,
+    onTertiary = BrandDarkOnTertiary,
+    tertiaryContainer = BrandDarkTertiaryContainer,
+    onTertiaryContainer = BrandDarkOnTertiaryContainer,
+    error = BrandDarkError,
+    onError = BrandDarkOnError,
+    errorContainer = BrandDarkErrorContainer,
+    onErrorContainer = BrandDarkOnErrorContainer,
+    background = BrandDarkBackground,
+    onBackground = BrandDarkOnBackground,
+    surface = BrandDarkSurface,
+    onSurface = BrandDarkOnSurface,
+    surfaceVariant = BrandDarkSurfaceVariant,
+    onSurfaceVariant = BrandDarkOnSurfaceVariant,
+    surfaceDim = BrandDarkSurfaceDim,
+    surfaceBright = BrandDarkSurfaceBright,
+    surfaceContainerLowest = BrandDarkSurfaceContainerLowest,
+    surfaceContainerLow = BrandDarkSurfaceContainerLow,
+    surfaceContainer = BrandDarkSurfaceContainer,
+    surfaceContainerHigh = BrandDarkSurfaceContainerHigh,
+    surfaceContainerHighest = BrandDarkSurfaceContainerHighest,
+    outline = BrandDarkOutline,
+    outlineVariant = BrandDarkOutlineVariant,
+    inverseSurface = BrandDarkInverseSurface,
+    inverseOnSurface = BrandDarkInverseOnSurface,
+    inversePrimary = BrandDarkInversePrimary,
 )
 
-private val LightColorScheme = lightColorScheme(
-    primary = LightPrimary,
-    onPrimary = LightOnPrimary,
-    primaryContainer = LightPrimaryContainer,
-    onPrimaryContainer = LightOnPrimaryContainer,
-    secondary = LightSecondary,
-    onSecondary = LightOnSecondary,
-    secondaryContainer = LightSecondaryContainer,
-    onSecondaryContainer = LightOnSecondaryContainer,
-    tertiary = LightTertiary,
-    onTertiary = LightOnTertiary,
-    tertiaryContainer = LightTertiaryContainer,
-    onTertiaryContainer = LightOnTertiaryContainer,
-    background = LightBackground,
-    onBackground = LightOnBackground,
-    surface = LightSurface,
-    onSurface = LightOnSurface,
-    surfaceVariant = LightSurfaceVariant,
-    onSurfaceVariant = LightOnSurfaceVariant,
-    surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF7F2FA),
-    surfaceContainer = Color(0xFFF1ECF4),
-    surfaceContainerHigh = Color(0xFFEBE6EE),
-    surfaceContainerHighest = Color(0xFFE5E0E8),
-    outline = LightOutline,
-    outlineVariant = LightOutlineVariant,
+private val BrandLightColorScheme = lightColorScheme(
+    primary = BrandLightPrimary,
+    onPrimary = BrandLightOnPrimary,
+    primaryContainer = BrandLightPrimaryContainer,
+    onPrimaryContainer = BrandLightOnPrimaryContainer,
+    secondary = BrandLightSecondary,
+    onSecondary = BrandLightOnSecondary,
+    secondaryContainer = BrandLightSecondaryContainer,
+    onSecondaryContainer = BrandLightOnSecondaryContainer,
+    tertiary = BrandLightTertiary,
+    onTertiary = BrandLightOnTertiary,
+    tertiaryContainer = BrandLightTertiaryContainer,
+    onTertiaryContainer = BrandLightOnTertiaryContainer,
+    error = BrandLightError,
+    onError = BrandLightOnError,
+    errorContainer = BrandLightErrorContainer,
+    onErrorContainer = BrandLightOnErrorContainer,
+    background = BrandLightBackground,
+    onBackground = BrandLightOnBackground,
+    surface = BrandLightSurface,
+    onSurface = BrandLightOnSurface,
+    surfaceVariant = BrandLightSurfaceVariant,
+    onSurfaceVariant = BrandLightOnSurfaceVariant,
+    surfaceDim = BrandLightSurfaceDim,
+    surfaceBright = BrandLightSurfaceBright,
+    surfaceContainerLowest = BrandLightSurfaceContainerLowest,
+    surfaceContainerLow = BrandLightSurfaceContainerLow,
+    surfaceContainer = BrandLightSurfaceContainer,
+    surfaceContainerHigh = BrandLightSurfaceContainerHigh,
+    surfaceContainerHighest = BrandLightSurfaceContainerHighest,
+    outline = BrandLightOutline,
+    outlineVariant = BrandLightOutlineVariant,
+    inverseSurface = BrandLightInverseSurface,
+    inverseOnSurface = BrandLightInverseOnSurface,
+    inversePrimary = BrandLightInversePrimary,
 )
 
-private val OledDarkColorScheme = darkColorScheme(
-    primary = DarkPrimary,
-    onPrimary = DarkOnPrimary,
-    primaryContainer = DarkPrimaryContainer,
-    onPrimaryContainer = DarkOnPrimaryContainer,
-    secondary = DarkSecondary,
-    onSecondary = DarkOnSecondary,
-    secondaryContainer = DarkSecondaryContainer,
-    onSecondaryContainer = DarkOnSecondaryContainer,
-    tertiary = DarkTertiary,
-    onTertiary = DarkOnTertiary,
-    tertiaryContainer = DarkTertiaryContainer,
-    onTertiaryContainer = DarkOnTertiaryContainer,
-    background = StaticOledBlack,
-    onBackground = DarkOnBackground,
-    surface = StaticOledBlack,
-    onSurface = DarkOnSurface,
-    surfaceDim = StaticOledBlack,
-    surfaceBright = Color(0xFF141418),
-    surfaceVariant = Color(0xFF121218),
-    onSurfaceVariant = DarkOnSurfaceVariant,
-    surfaceContainerLowest = StaticOledBlack,
-    surfaceContainerLow = Color(0xFF050507),
-    surfaceContainer = Color(0xFF0A0A0D),
-    surfaceContainerHigh = Color(0xFF121216),
-    surfaceContainerHighest = Color(0xFF1A1A20),
-    outline = DarkOutline,
-    outlineVariant = Color(0xFF22222A),
+private fun ColorScheme.withOledSurfaces(): ColorScheme = copy(
+    background = OledTokenPureBlack,
+    surface = OledTokenPureBlack,
+    surfaceDim = OledTokenPureBlack,
+    surfaceBright = OledTokenSurfaceBright,
+    surfaceVariant = OledTokenSurfaceVariant,
+    surfaceContainerLowest = OledTokenPureBlack,
+    surfaceContainerLow = OledTokenSurfaceContainerLow,
+    surfaceContainer = OledTokenSurfaceContainer,
+    surfaceContainerHigh = OledTokenSurfaceContainerHigh,
+    surfaceContainerHighest = OledTokenSurfaceContainerHighest,
+    outlineVariant = OledTokenOutlineVariant,
 )
 
 @Composable
 fun MediaPlayerTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+    darkTheme: Boolean? = null,
     dynamicColor: Boolean = true,
     oledMode: Boolean = false,
+    motionScheme: MotionScheme = MotionScheme.expressive(),
     content: @Composable () -> Unit,
 ) {
     val context = LocalContext.current
-    val effectiveDarkTheme = darkTheme || oledMode
-    val colorScheme = when {
-        dynamicColor && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) -> {
-            val dynamic = if (effectiveDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
-            if (oledMode) {
-                dynamic.copy(
-                    background = Color.Black,
-                    surface = Color.Black,
-                    surfaceDim = Color.Black,
-                    surfaceBright = Color(0xFF141418),
-                    surfaceVariant = Color(0xFF121218),
-                    surfaceContainerLowest = Color.Black,
-                    surfaceContainerLow = Color(0xFF050507),
-                    surfaceContainer = Color(0xFF0A0A0D),
-                    surfaceContainerHigh = Color(0xFF121216),
-                    surfaceContainerHighest = Color(0xFF1A1A20),
-                    outlineVariant = Color(0xFF22222A)
-                )
-            } else {
-                dynamic
-            }
-        }
-        oledMode -> OledDarkColorScheme
-        effectiveDarkTheme -> DarkColorScheme
-        else -> LightColorScheme
+    val systemDark = isSystemInDarkTheme()
+    val effectiveDarkTheme = darkTheme ?: when (themeMode) {
+        AppThemeMode.DARK -> true
+        AppThemeMode.LIGHT -> false
+        AppThemeMode.SYSTEM -> systemDark || oledMode
     }
+    val effectiveOled = oledMode && effectiveDarkTheme
+
+    val baseScheme = when {
+        dynamicColor && (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) -> {
+            if (effectiveDarkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        effectiveDarkTheme -> BrandDarkColorScheme
+        else -> BrandLightColorScheme
+    }
+
+    val colorScheme = if (effectiveOled) baseScheme.withOledSurfaces() else baseScheme
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -143,12 +154,21 @@ fun MediaPlayerTheme(
             val insetsController = WindowCompat.getInsetsController(window, view)
             insetsController.isAppearanceLightStatusBars = !effectiveDarkTheme
             insetsController.isAppearanceLightNavigationBars = !effectiveDarkTheme
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isNavigationBarContrastEnforced = false
+            }
         }
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    val reducedMotion = rememberReducedMotion()
+
+    CompositionLocalProvider(LocalReducedMotion provides reducedMotion) {
+        MaterialExpressiveTheme(
+            colorScheme = colorScheme,
+            motionScheme = motionScheme,
+            shapes = ExpressiveShapes,
+            typography = Typography,
+            content = content,
+        )
+    }
 }

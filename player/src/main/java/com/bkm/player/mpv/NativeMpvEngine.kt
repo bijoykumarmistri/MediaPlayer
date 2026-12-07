@@ -210,7 +210,7 @@ class NativeMpvEngine(
     private var lastDemuxOrStreamError: String? = null
     private var lastPlayerError: String? = null
     private var pendingFailureRunnable: Runnable? = null
-    private val aiImageReaderTracker = AImageReaderFallbackTracker()
+    private val aiImageReaderTracker = AImageReaderFallbackTracker(threshold = 2, windowMs = 5000L)
     @Volatile
     private var hasAutoFallenBackForCurrentLoad: Boolean = false
 
@@ -562,10 +562,9 @@ class NativeMpvEngine(
             pendingStartPositionMs = 0L
             loadPathInternal(queued, queuedStart)
         } else if (hasFileLoadedForSurfaceRefresh && !deferVideoActivationForNewMedia) {
-            // Force redraw/refresh on newly attached surface if video is already loaded
-            try {
-                MPVLib.command(arrayOf("seek", "0", "relative+exact"))
-            } catch (_: Exception) {}
+            // If paused when surface re-attaches, schedule a non-seeking panscan nudge so vo_gpu
+            // swaps a fresh frame without flushing MediaCodec/AImageReader during active playback.
+            schedulePausedSurfaceRefresh(lastSurfaceWidth, lastSurfaceHeight)
         }
     }
 
@@ -849,18 +848,6 @@ class NativeMpvEngine(
         MPVLib.command(arrayOf("loadfile", path, "replace"))
         MPVLib.setPropertyBoolean("pause", false)
 
-        if (isSurfaceAttached.get()) {
-            try {
-                MPVLib.setPropertyString("vo", "gpu")
-                MPVLib.setPropertyString("vid", "auto")
-            } catch (_: Exception) {}
-        } else {
-            try {
-                MPVLib.setPropertyString("vid", "no")
-                MPVLib.setPropertyString("vo", "null")
-            } catch (_: Exception) {}
-        }
-
         contextRef?.get()?.let { requestAudioFocus(it) }
         mainHandler.post { listener.onPausedChanged(false) }
     }
@@ -1141,18 +1128,46 @@ class NativeMpvEngine(
 
     fun getMediaInfo(titleHint: String): MediaInfo {
         if (isDestroyed.get() || !isInitialized.get()) return MediaInfo(title = titleHint)
-        val vCodec = MPVLib.getPropertyString("video-codec")?.uppercase(Locale.US) ?: "Unknown"
-        val vFormat = MPVLib.getPropertyString("video-format")?.uppercase(Locale.US) ?: ""
-        val fps = MPVLib.getPropertyDouble("container-fps")?.let { String.format(Locale.US, "%.2f fps", it) } ?: ""
-        val aCodec = MPVLib.getPropertyString("audio-codec")?.uppercase(Locale.US) ?: "Unknown"
-        val aChannels = MPVLib.getPropertyInt("audio-params/channel-count")?.let {
+        val tracks = queryTracks()
+        val selectedVideo = tracks.firstOrNull { it.type == "video" && it.isSelected }
+        val selectedAudio = tracks.firstOrNull { it.type == "audio" && it.isSelected }
+        val hasActiveVideo = isSurfaceAttached.get() && lastVideoWidth > 0 && lastVideoHeight > 0 && selectedVideo != null
+
+        val vCodec = if (hasActiveVideo) {
+            MPVLib.getPropertyString("video-codec")?.uppercase(Locale.US)
+                ?: selectedVideo.codec?.uppercase(Locale.US)
+                ?: "Unknown"
+        } else {
+            selectedVideo?.codec?.uppercase(Locale.US) ?: "Unknown"
+        }
+        val vFormat = if (hasActiveVideo) {
+            MPVLib.getPropertyString("video-format")?.uppercase(Locale.US) ?: ""
+        } else {
+            ""
+        }
+        val fps = if (hasActiveVideo) {
+            MPVLib.getPropertyDouble("container-fps")?.let { String.format(Locale.US, "%.2f fps", it) } ?: ""
+        } else {
+            ""
+        }
+        val rawACodec = if (selectedAudio != null) {
+            MPVLib.getPropertyString("audio-codec") ?: selectedAudio.codec
+        } else {
+            null
+        }
+        val aCodec = rawACodec?.uppercase(Locale.US) ?: "Unknown"
+        val aChannels = selectedAudio?.channels?.takeIf { it > 0 }?.let {
             if (it == 6) "5.1 Surround" else "$it Channels"
         } ?: ""
-        val aRate = MPVLib.getPropertyInt("audio-params/samplerate")?.let { "${it / 1000} kHz" } ?: ""
+        val aRate = selectedAudio?.sampleRate?.takeIf { it > 0 }?.let { "${it / 1000} kHz" } ?: ""
         val hwdec = lastObservedHwdec.ifBlank {
             if (currentDecoderMode == DecoderMode.SW) "no" else currentDecoderMode.hwdecValue
         }
-        val cacheSec = MPVLib.getPropertyDouble("demuxer-cache-duration")?.let { String.format(Locale.US, "%.1fs readahead", it) } ?: "Active"
+        val cacheSec = if (hasActiveVideo || selectedAudio != null) {
+            MPVLib.getPropertyDouble("demuxer-cache-duration")?.let { String.format(Locale.US, "%.1fs readahead", it) } ?: "Active"
+        } else {
+            "Active"
+        }
 
         val res = if (lastVideoWidth > 0 && lastVideoHeight > 0) "${lastVideoWidth}x${lastVideoHeight}" else "Unknown"
 
@@ -1537,15 +1552,6 @@ class NativeMpvEngine(
                     pendingFailureRunnable = null
                 }
                 closeDrainingFds()
-                val hwdecActive = lastObservedHwdec.ifBlank {
-                    if (currentDecoderMode == DecoderMode.SW) "sw" else currentDecoderMode.hwdecValue
-                }
-                val vcodec = runCatching { MPVLib.getPropertyString("video-codec") }.getOrNull().orEmpty()
-                val acodec = runCatching { MPVLib.getPropertyString("audio-codec-name") }.getOrNull().orEmpty()
-                MpvDiagnosticLogger.log(
-                    "MPV",
-                    "file-loaded hwdec=${hwdecActive.ifBlank { "sw" }} vcodec=${vcodec.ifBlank { "-" }} acodec=${acodec.ifBlank { "-" }}"
-                )
                 if (isSurfaceAttached.get()) {
                     try {
                         MPVLib.setPropertyString("vo", "gpu")
@@ -1559,6 +1565,20 @@ class NativeMpvEngine(
                         Log.w(TAG, "Failed restoring video surface on file loaded: ${e.message}")
                     }
                 }
+                val hwdecActive = lastObservedHwdec.ifBlank {
+                    if (currentDecoderMode == DecoderMode.SW) "sw" else currentDecoderMode.hwdecValue
+                }
+                val tracks = runCatching { queryTracks() }.getOrDefault(emptyList())
+                val vcodec = tracks.firstOrNull { it.type == "video" && it.isSelected }?.codec
+                    ?: tracks.firstOrNull { it.type == "video" }?.codec
+                    ?: ""
+                val acodec = tracks.firstOrNull { it.type == "audio" && it.isSelected }?.codec
+                    ?: tracks.firstOrNull { it.type == "audio" }?.codec
+                    ?: ""
+                MpvDiagnosticLogger.log(
+                    "MPV",
+                    "file-loaded hwdec=${hwdecActive.ifBlank { "sw" }} vcodec=${vcodec.ifBlank { "-" }} acodec=${acodec.ifBlank { "-" }}"
+                )
                 mainHandler.post {
                     listener.onFileLoaded()
                 }
@@ -1630,22 +1650,7 @@ class NativeMpvEngine(
         } catch (_: Exception) {}
     }
 
-    private fun buildSupportedHwdecCodecs(): String {
-        val base = mutableListOf("h264", "hevc", "vp8", "vp9", "mpeg2video", "mpeg4", "vc1")
-        val hasHardwareAv1 = try {
-            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
-                !info.isEncoder &&
-                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || info.isHardwareAccelerated) &&
-                    info.supportedTypes.any { it.equals("video/av01", ignoreCase = true) }
-            }
-        } catch (_: Throwable) {
-            false
-        }
-        if (hasHardwareAv1) {
-            base.add("av1")
-        }
-        return base.joinToString(",")
-    }
+    private fun buildSupportedHwdecCodecs(): String = cachedSupportedHwdecCodecs
 
     private fun closeOldestDrainingFd() {
         val fdToClose = synchronized(fdLock) {
@@ -1729,6 +1734,23 @@ class NativeMpvEngine(
     companion object {
         private const val TAG = "NativeMpvEngine"
         private const val NO_FD = -1
+
+        private val cachedSupportedHwdecCodecs: String by lazy {
+            val base = mutableListOf("h264", "hevc", "vp8", "vp9", "mpeg2video", "mpeg4", "vc1")
+            val hasHardwareAv1 = try {
+                MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+                    !info.isEncoder &&
+                        (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || info.isHardwareAccelerated) &&
+                        info.supportedTypes.any { it.equals("video/av01", ignoreCase = true) }
+                }
+            } catch (_: Throwable) {
+                false
+            }
+            if (hasHardwareAv1) {
+                base.add("av1")
+            }
+            base.joinToString(",")
+        }
 
         fun isNetworkStreamPath(path: String?): Boolean {
             if (path.isNullOrBlank()) return false

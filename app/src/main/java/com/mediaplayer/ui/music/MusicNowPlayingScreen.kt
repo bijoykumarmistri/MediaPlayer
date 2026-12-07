@@ -1,31 +1,50 @@
 package com.mediaplayer.ui.music
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -34,8 +53,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.Pause
@@ -50,6 +71,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Slider
@@ -59,6 +81,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -79,8 +102,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -93,7 +120,10 @@ import coil.request.ImageRequest
 import com.mediaplayer.data.MediaItemModel
 import com.mediaplayer.playback.MediaPlayerManager
 import com.mediaplayer.ui.components.rememberDominantColors
-import com.mediaplayer.ui.theme.AudiophileCyan
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.reducedMotionFadeTransform
 import com.mediaplayer.ui.video.formatTimeMs
 import com.mediaplayer.util.AppSettingsManager
 import kotlinx.coroutines.isActive
@@ -117,31 +147,59 @@ fun MusicNowPlayingScreen(
     var showQueueSheet by remember { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState()
 
-    // Dynamic color extraction with Palette
-    val (dominantColor, accentColor, darkBgColor) = rememberDominantColors(currentItem?.artworkUri)
+    // Dynamic color extraction with Palette + WCAG contrast guard
+    val (dominantColor, rawAccentColor, _) = rememberDominantColors(currentItem?.artworkUri)
+    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val primaryThemeColor = MaterialTheme.colorScheme.primary
+    val accentColor = remember(rawAccentColor, isLightTheme, primaryThemeColor) {
+        val lum = rawAccentColor.luminance()
+        when {
+            !isLightTheme && lum < 0.25f -> {
+                val lightened = lerp(rawAccentColor, Color.White, 0.45f)
+                if (lightened.luminance() >= 0.28f) lightened else primaryThemeColor
+            }
+            isLightTheme && lum > 0.45f -> {
+                val darkened = lerp(rawAccentColor, Color.Black, 0.35f)
+                if (darkened.luminance() <= 0.40f) darkened else primaryThemeColor
+            }
+            else -> rawAccentColor
+        }
+    }
+    val darkContrast = if (isLightTheme) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.surface
+    val lightContrast = if (isLightTheme) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.onSurface
+    val onAccentColor = if (accentColor.luminance() > 0.45f) darkContrast else lightContrast
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(
-                if (isPitchBlack) {
-                    Brush.verticalGradient(listOf(Color.Black, Color.Black))
+                if (isPitchBlack && !isLightTheme) {
+                    Brush.verticalGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.surfaceContainerLowest,
+                            MaterialTheme.colorScheme.surfaceContainerLowest
+                        )
+                    )
                 } else {
                     Brush.verticalGradient(
                         listOf(
-                            dominantColor.copy(alpha = 0.6f),
-                            darkBgColor,
-                            Color.Black
+                            dominantColor.copy(alpha = if (isLightTheme) 0.24f else 0.50f),
+                            MaterialTheme.colorScheme.surfaceContainerLow,
+                            MaterialTheme.colorScheme.surface
                         )
                     )
                 }
             )
-            .statusBarsPadding()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
     ) {
+        val haptic = LocalHapticFeedback.current
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -157,7 +215,7 @@ fun MusicNowPlayingScreen(
                     Icon(
                         imageVector = Icons.Rounded.KeyboardArrowDown,
                         contentDescription = "Collapse",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(32.dp)
                     )
                 }
@@ -168,13 +226,13 @@ fun MusicNowPlayingScreen(
                         style = MaterialTheme.typography.labelMedium,
                         letterSpacing = 2.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White.copy(alpha = 0.85f)
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f)
                     )
                     if (playlist.isNotEmpty()) {
                         Text(
                             text = "Track ${currentIndex + 1} of ${playlist.size}",
                             fontSize = 11.sp,
-                            color = Color(0xFF9E9EAE)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
                 }
@@ -183,7 +241,7 @@ fun MusicNowPlayingScreen(
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = "Queue",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -197,9 +255,7 @@ fun MusicNowPlayingScreen(
                 isPlaying = isPlaying,
                 accentColor = accentColor,
                 dominantColor = dominantColor,
-                modifier = Modifier
-                    .fillMaxWidth(0.85f)
-                    .aspectRatio(1f)
+                modifier = Modifier.fillMaxWidth()
             )
 
             Spacer(modifier = Modifier.height(20.dp))
@@ -213,7 +269,7 @@ fun MusicNowPlayingScreen(
                 text = titleText,
                 style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 modifier = Modifier
@@ -227,7 +283,7 @@ fun MusicNowPlayingScreen(
             Text(
                 text = if (!albumText.isNullOrEmpty()) "$artistText • $albumText" else artistText,
                 style = MaterialTheme.typography.bodyLarge,
-                color = Color(0xFFB0B0C4),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -260,68 +316,150 @@ fun MusicNowPlayingScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Shuffle Mode
-                IconButton(onClick = { playerManager.toggleShuffle() }) {
+                val shuffleInteraction = remember { MutableInteractionSource() }
+                val shuffleTint by animateExpressiveColorAsState(
+                    targetValue = if (shuffleMode) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    label = "shuffleTint"
+                )
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(
+                            if (!shuffleMode) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff
+                        )
+                        playerManager.toggleShuffle()
+                    },
+                    interactionSource = shuffleInteraction,
+                    modifier = Modifier.expressivePressScale(shuffleInteraction, pressedScale = 0.88f)
+                ) {
                     Icon(
                         imageVector = Icons.Rounded.Shuffle,
                         contentDescription = "Shuffle",
-                        tint = if (shuffleMode) accentColor else Color(0xFF757585)
+                        tint = shuffleTint
                     )
                 }
 
                 // Skip Previous
+                val prevInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = { playerManager.skipPrevious() },
-                    modifier = Modifier.size(48.dp)
+                    interactionSource = prevInteraction,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .expressivePressScale(prevInteraction, pressedScale = 0.88f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
                         contentDescription = "Previous",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(36.dp)
                     )
                 }
 
-                // Play / Pause FAB
+                // Play / Pause FAB (Expressive shape morph + press feedback)
+                val isReducedMotion = LocalReducedMotion.current
+                val fabInteraction = remember { MutableInteractionSource() }
+                val isFabPressed by fabInteraction.collectIsPressedAsState()
+                val fabShapeSpec = remember {
+                    spring<androidx.compose.ui.unit.Dp>(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMedium
+                    )
+                }
+                val fabCornerRadius by animateDpAsState(
+                    targetValue = when {
+                        isReducedMotion -> 36.dp
+                        isFabPressed -> 20.dp
+                        isPlaying -> 24.dp
+                        else -> 36.dp
+                    },
+                    animationSpec = if (isReducedMotion) snap() else fabShapeSpec,
+                    label = "nowPlayingFabCornerRadius"
+                )
                 Box(
                     modifier = Modifier
                         .size(72.dp)
-                        .clip(CircleShape)
-                        .background(accentColor)
-                        .border(2.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                        .expressivePressScale(
+                            interactionSource = fabInteraction,
+                            pressedScale = 0.92f
+                        )
+                        .shadow(
+                            elevation = if (isPlaying) 10.dp else 4.dp,
+                            shape = RoundedCornerShape(fabCornerRadius),
+                            ambientColor = accentColor.copy(alpha = 0.35f),
+                            spotColor = accentColor.copy(alpha = 0.45f)
+                        )
+                        .clip(RoundedCornerShape(fabCornerRadius))
+                        .background(accentColor),
                     contentAlignment = Alignment.Center
                 ) {
                     IconButton(
                         onClick = { playerManager.playPause() },
+                        interactionSource = fabInteraction,
                         modifier = Modifier.fillMaxSize()
                     ) {
-                        Icon(
-                            imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (isPlaying) "Pause" else "Play",
-                            tint = Color.Black,
-                            modifier = Modifier.size(40.dp)
-                        )
+                        val fabFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                        val fabFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                        val fabScaleIn = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                        val fabScaleOut = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                if (isReducedMotion) {
+                                    reducedMotionFadeTransform()
+                                } else {
+                                    (fadeIn(fabFadeIn) + scaleIn(initialScale = 0.72f, animationSpec = fabScaleIn))
+                                        .togetherWith(
+                                            fadeOut(fabFadeOut) + scaleOut(targetScale = 0.72f, animationSpec = fabScaleOut)
+                                        )
+                                }
+                            },
+                            label = "nowPlayingFabIcon"
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                contentDescription = if (playing) "Pause" else "Play",
+                                tint = onAccentColor,
+                                modifier = Modifier.size(40.dp)
+                            )
+                        }
                     }
                 }
 
                 // Skip Next
+                val nextInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = { playerManager.skipNext() },
-                    modifier = Modifier.size(48.dp)
+                    interactionSource = nextInteraction,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .expressivePressScale(nextInteraction, pressedScale = 0.88f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
                         contentDescription = "Next",
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(36.dp)
                     )
                 }
 
                 // Repeat Mode
-                IconButton(onClick = { playerManager.toggleRepeat() }) {
+                val repeatInteraction = remember { MutableInteractionSource() }
+                val repeatTint by animateExpressiveColorAsState(
+                    targetValue = if (repeatMode != Player.REPEAT_MODE_OFF) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                    label = "repeatTint"
+                )
+                IconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                        playerManager.toggleRepeat()
+                    },
+                    interactionSource = repeatInteraction,
+                    modifier = Modifier.expressivePressScale(repeatInteraction, pressedScale = 0.88f)
+                ) {
                     Icon(
                         imageVector = if (repeatMode == Player.REPEAT_MODE_ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                         contentDescription = "Repeat",
-                        tint = if (repeatMode != Player.REPEAT_MODE_OFF) accentColor else Color(0xFF757585)
+                        tint = repeatTint
                     )
                 }
             }
@@ -334,17 +472,22 @@ fun MusicNowPlayingScreen(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                TextButton(onClick = { showQueueSheet = true }) {
+                val queueInteraction = remember { MutableInteractionSource() }
+                TextButton(
+                    onClick = { showQueueSheet = true },
+                    interactionSource = queueInteraction,
+                    modifier = Modifier.expressivePressScale(queueInteraction, pressedScale = 0.95f)
+                ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.QueueMusic,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
                         text = "Up Next (${playlist.size} tracks)",
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                         fontSize = 13.sp
                     )
@@ -361,14 +504,14 @@ fun MusicNowPlayingScreen(
                 title = {
                     Text(
                         text = "Playback Error",
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontWeight = FontWeight.Bold
                     )
                 },
                 text = {
                     Text(
                         text = playbackError ?: "Unable to play this audio stream.",
-                        color = Color(0xFFB0B0C4)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 },
                 confirmButton = {
@@ -384,7 +527,7 @@ fun MusicNowPlayingScreen(
                 },
                 dismissButton = {
                     TextButton(onClick = { playerManager.retry() }) {
-                        Text("Retry", color = Color.White)
+                        Text("Retry", color = MaterialTheme.colorScheme.onSurface)
                     }
                 }
             )
@@ -400,8 +543,9 @@ fun MusicNowPlayingScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .navigationBarsPadding()
                         .padding(horizontal = 20.dp)
-                        .padding(bottom = 32.dp)
+                        .padding(bottom = 24.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -412,21 +556,21 @@ fun MusicNowPlayingScreen(
                             text = "Up Next Queue (${playlist.size} tracks)",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                         IconButton(onClick = { showQueueSheet = false }) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White)
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = MaterialTheme.colorScheme.onSurface)
                         }
                     }
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    HorizontalDivider(color = Color(0x22FFFFFF))
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                     Spacer(modifier = Modifier.height(12.dp))
 
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(380.dp)
+                            .heightIn(max = 420.dp)
                     ) {
                         itemsIndexed(
                             items = playlist,
@@ -434,11 +578,16 @@ fun MusicNowPlayingScreen(
                             contentType = { _, _ -> "queue_track" }
                         ) { index, track ->
                             val isCurrent = index == currentIndex
+                            val rowTitleColor = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
+                            val rowMetaColor = if (isCurrent) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f) else MaterialTheme.colorScheme.onSurfaceVariant
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(if (isCurrent) Color(0x2200E5FF) else Color.Transparent)
+                                    .background(
+                                        if (isCurrent) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                        else Color.Transparent
+                                    )
                                     .clickable {
                                         playerManager.playMedia(track, playlist)
                                     }
@@ -447,32 +596,33 @@ fun MusicNowPlayingScreen(
                             ) {
                                 Text(
                                     text = (index + 1).toString(),
-                                    color = if (isCurrent) AudiophileCyan else Color(0xFF7E7E90),
+                                    color = if (isCurrent) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 12.sp,
-                                    modifier = Modifier.width(24.dp)
+                                    modifier = Modifier.width(26.dp)
                                 )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = track.title,
                                         style = MaterialTheme.typography.bodyMedium,
                                         fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
-                                        color = if (isCurrent) AudiophileCyan else Color.White,
+                                        color = rowTitleColor,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
                                         text = "${track.artist} • ${formatTimeMs(track.durationMs)}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        color = Color(0xFF8E8E9E),
-                                        maxLines = 1
+                                        color = rowMetaColor,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                                 if (isCurrent) {
                                     Icon(
                                         imageVector = Icons.Rounded.GraphicEq,
                                         contentDescription = "Playing",
-                                        tint = AudiophileCyan,
+                                        tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(18.dp)
                                     )
                                 }
@@ -492,6 +642,7 @@ private fun MusicScrubber(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val settingsManager = remember { AppSettingsManager(context.applicationContext) }
     var showRemainingTime by rememberSaveable { mutableStateOf(settingsManager.musicTimeViewRemaining) }
 
@@ -514,11 +665,15 @@ private fun MusicScrubber(
         Slider(
             value = currentFraction,
             onValueChange = { frac ->
+                if (!isDragging) {
+                    haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
                 isDragging = true
                 dragFraction = frac
             },
             onValueChangeFinished = {
                 if (durationMs > 0) {
+                    haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
                     playerManager.seekTo((dragFraction * durationMs).toLong())
                 }
                 isDragging = false
@@ -526,7 +681,7 @@ private fun MusicScrubber(
             colors = SliderDefaults.colors(
                 thumbColor = accentColor,
                 activeTrackColor = accentColor,
-                inactiveTrackColor = Color(0x33FFFFFF)
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -554,7 +709,7 @@ private fun MusicScrubber(
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                 )
             }
@@ -576,10 +731,22 @@ private fun MusicScrubber(
                 }
             }
 
+            val timeChipBg by animateExpressiveColorAsState(
+                targetValue = if (showRemainingTime) accentColor.copy(alpha = 0.16f) else Color.Transparent,
+                label = "musicTimeChipBg"
+            )
+            val timeChipBorder by animateExpressiveColorAsState(
+                targetValue = if (showRemainingTime) accentColor.copy(alpha = 0.4f) else Color.Transparent,
+                label = "musicTimeChipBorder"
+            )
+            val timeChipText by animateExpressiveColorAsState(
+                targetValue = if (showRemainingTime) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
+                label = "musicTimeChipText"
+            )
             Surface(
                 shape = RoundedCornerShape(8.dp),
-                color = if (showRemainingTime) accentColor.copy(alpha = 0.16f) else Color.Transparent,
-                border = if (showRemainingTime) BorderStroke(1.dp, accentColor.copy(alpha = 0.4f)) else null,
+                color = timeChipBg,
+                border = BorderStroke(1.dp, timeChipBorder),
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable {
@@ -601,7 +768,7 @@ private fun MusicScrubber(
                         fontSize = 12.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = if (showRemainingTime) FontWeight.Bold else FontWeight.SemiBold,
-                        color = if (showRemainingTime) accentColor else Color(0xFFA0A0B0)
+                        color = timeChipText
                     )
                 }
             }
@@ -618,6 +785,25 @@ private fun EqualizerBars(
     color: Color,
     modifier: Modifier = Modifier
 ) {
+    val isReducedMotion = LocalReducedMotion.current
+    if (isReducedMotion) {
+        Row(
+            modifier = modifier.height(18.dp),
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            verticalAlignment = Alignment.Bottom
+        ) {
+            val staticLevels = remember { listOf(0.42f, 0.78f, 0.92f, 0.54f) }
+            staticLevels.forEach { level ->
+                EqualizerBarItem(
+                    isPlaying = isPlaying,
+                    color = color,
+                    scaleProvider = { if (isPlaying) level else 0.22f }
+                )
+            }
+        }
+        return
+    }
+
     val infiniteTransition = rememberInfiniteTransition(label = "eqAnim")
     val s1 by infiniteTransition.animateFloat(
         initialValue = 0.22f,
@@ -714,11 +900,12 @@ fun CoolMusicThumbnail(
                 .build()
         }
     }
+    val isReducedMotion = LocalReducedMotion.current
     var isVinylMode by rememberSaveable { mutableStateOf(true) }
     var currentRotation by remember { mutableFloatStateOf(0f) }
 
-    LaunchedEffect(isPlaying) {
-        if (isPlaying) {
+    LaunchedEffect(isPlaying, isReducedMotion) {
+        if (isPlaying && !isReducedMotion) {
             var lastTime = android.os.SystemClock.uptimeMillis()
             while (isActive) {
                 withFrameMillis { frameTime ->
@@ -730,70 +917,121 @@ fun CoolMusicThumbnail(
         }
     }
 
+    val nonBouncyFloatSpec = remember {
+        spring<Float>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        )
+    }
     val artworkScale by animateFloatAsState(
-        targetValue = if (isPlaying) 1.0f else 0.94f,
-        animationSpec = tween(180, easing = FastOutSlowInEasing),
+        targetValue = if (isPlaying || isReducedMotion) 1.0f else 0.94f,
+        animationSpec = if (isReducedMotion) snap() else nonBouncyFloatSpec,
         label = "artworkScale"
     )
+    val thumbInteractionSource = remember { MutableInteractionSource() }
+    val thumbHaptic = LocalHapticFeedback.current
 
-    Box(
-        modifier = modifier
-            .graphicsLayer {
-                scaleX = artworkScale
-                scaleY = artworkScale
-            }
-            .clickable { isVinylMode = !isVinylMode },
-        contentAlignment = Alignment.Center
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        // Ambient Pulsing Glow Halo
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.radialGradient(
-                        listOf(
-                            accentColor.copy(alpha = if (isPlaying) 0.38f else 0.16f),
-                            dominantColor.copy(alpha = 0.22f),
-                            Color.Transparent
-                        )
-                    ),
-                    shape = CircleShape
+                .fillMaxWidth(0.82f)
+                .sizeIn(maxWidth = 340.dp, maxHeight = 340.dp)
+                .aspectRatio(1f)
+                .expressivePressScale(
+                    interactionSource = thumbInteractionSource,
+                    pressedScale = 0.96f
                 )
-        )
+                .graphicsLayer {
+                    scaleX = artworkScale
+                    scaleY = artworkScale
+                }
+                .clickable(
+                    interactionSource = thumbInteractionSource,
+                    indication = null
+                ) {
+                    thumbHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                    isVinylMode = !isVinylMode
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            // Ambient Pulsing Glow Halo
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            listOf(
+                                accentColor.copy(alpha = if (isPlaying) 0.34f else 0.14f),
+                                dominantColor.copy(alpha = 0.20f),
+                                Color.Transparent
+                            )
+                        ),
+                        shape = CircleShape
+                    )
+            )
 
-        if (isVinylMode) {
-            VinylDiscArtwork(
-                currentItem = currentItem,
-                artworkRequest = artworkRequest,
-                isPlaying = isPlaying,
-                currentRotationProvider = { currentRotation },
-                accentColor = accentColor,
-                dominantColor = dominantColor
-            )
-        } else {
-            CoverArtCard(
-                currentItem = currentItem,
-                artworkRequest = artworkRequest,
-                isPlaying = isPlaying,
-                accentColor = accentColor,
-                dominantColor = dominantColor
-            )
+            val modeFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val modeFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = isVinylMode,
+                transitionSpec = {
+                    if (isReducedMotion) {
+                        reducedMotionFadeTransform()
+                    } else {
+                        (fadeIn(modeFadeIn) + scaleIn(initialScale = 0.88f, animationSpec = nonBouncyFloatSpec))
+                            .togetherWith(
+                                fadeOut(modeFadeOut) + scaleOut(targetScale = 0.88f, animationSpec = nonBouncyFloatSpec)
+                            )
+                    }
+                },
+                label = "vinylCoverArtTransition"
+            ) { vinylMode ->
+                if (vinylMode) {
+                    VinylDiscArtwork(
+                        currentItem = currentItem,
+                        artworkRequest = artworkRequest,
+                        isPlaying = isPlaying,
+                        currentRotationProvider = { currentRotation },
+                        accentColor = accentColor,
+                        dominantColor = dominantColor
+                    )
+                } else {
+                    CoverArtCard(
+                        currentItem = currentItem,
+                        artworkRequest = artworkRequest,
+                        isPlaying = isPlaying,
+                        accentColor = accentColor,
+                        dominantColor = dominantColor
+                    )
+                }
+            }
         }
 
-        ThumbnailModeBadge(
-            isVinylMode = isVinylMode,
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(top = 10.dp)
-        )
+        Spacer(modifier = Modifier.height(14.dp))
 
-        PlaybackStatusBadge(
-            isPlaying = isPlaying,
-            accentColor = accentColor,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(10.dp)
-        )
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 32.dp) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PlaybackStatusBadge(
+                    isPlaying = isPlaying,
+                    accentColor = accentColor,
+                    modifier = Modifier.heightIn(min = 28.dp)
+                )
+                ThumbnailModeBadge(
+                    isVinylMode = isVinylMode,
+                    onClick = {
+                        thumbHaptic.performHapticFeedback(HapticFeedbackType.ContextClick)
+                        isVinylMode = !isVinylMode
+                    },
+                    modifier = Modifier.heightIn(min = 28.dp)
+                )
+            }
+        }
     }
 }
 
@@ -806,36 +1044,50 @@ private fun VinylDiscArtwork(
     accentColor: Color,
     dominantColor: Color
 ) {
+    val isLightTheme = MaterialTheme.colorScheme.surface.luminance() > 0.5f
+    val discSurface = if (isLightTheme) MaterialTheme.colorScheme.inverseSurface else MaterialTheme.colorScheme.surfaceContainerLowest
+    val grooveColor = if (isLightTheme) MaterialTheme.colorScheme.inverseOnSurface else MaterialTheme.colorScheme.onSurface
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .shadow(
-                elevation = if (isPlaying) 28.dp else 12.dp,
+                elevation = if (isPlaying) 24.dp else 10.dp,
                 shape = CircleShape,
-                ambientColor = accentColor.copy(alpha = 0.4f),
-                spotColor = accentColor.copy(alpha = 0.5f)
+                ambientColor = accentColor.copy(alpha = 0.35f),
+                spotColor = accentColor.copy(alpha = 0.45f)
             )
             .clip(CircleShape)
-            .background(Color(0xFF0C0D12))
-            .graphicsLayer {
-                rotationZ = currentRotationProvider()
-            },
+            .background(discSurface),
         contentAlignment = Alignment.Center
     ) {
-        VinylGroovesCanvas()
+        VinylGroovesCanvas(
+            grooveColor = grooveColor,
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    rotationZ = currentRotationProvider()
+                }
+        )
 
         VinylCenterLabel(
             currentItem = currentItem,
             artworkRequest = artworkRequest,
+            currentRotationProvider = currentRotationProvider,
             accentColor = accentColor,
-            dominantColor = dominantColor
+            dominantColor = dominantColor,
+            discSurface = discSurface,
+            grooveColor = grooveColor
         )
     }
 }
 
 @Composable
-private fun VinylGroovesCanvas() {
-    Canvas(modifier = Modifier.fillMaxSize()) {
+private fun VinylGroovesCanvas(
+    grooveColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
         val center = Offset(size.width / 2f, size.height / 2f)
         val maxRadius = size.minDimension / 2f
 
@@ -843,7 +1095,7 @@ private fun VinylGroovesCanvas() {
             val r = maxRadius * (0.50f + i * 0.046f)
             if (r < maxRadius - 6f) {
                 drawCircle(
-                    color = Color.White.copy(alpha = if (i % 2 == 0) 0.055f else 0.025f),
+                    color = grooveColor.copy(alpha = if (i % 2 == 0) 0.055f else 0.025f),
                     radius = r,
                     center = center,
                     style = Stroke(width = 1.3f)
@@ -853,7 +1105,7 @@ private fun VinylGroovesCanvas() {
 
         drawArc(
             brush = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = 0.09f), Color.Transparent),
+                listOf(grooveColor.copy(alpha = 0.09f), Color.Transparent),
                 center = center,
                 radius = maxRadius
             ),
@@ -863,7 +1115,7 @@ private fun VinylGroovesCanvas() {
         )
         drawArc(
             brush = Brush.radialGradient(
-                listOf(Color.White.copy(alpha = 0.09f), Color.Transparent),
+                listOf(grooveColor.copy(alpha = 0.09f), Color.Transparent),
                 center = center,
                 radius = maxRadius
             ),
@@ -878,54 +1130,66 @@ private fun VinylGroovesCanvas() {
 private fun VinylCenterLabel(
     currentItem: MediaItemModel?,
     artworkRequest: ImageRequest?,
+    currentRotationProvider: () -> Float,
     accentColor: Color,
-    dominantColor: Color
+    dominantColor: Color,
+    discSurface: Color,
+    grooveColor: Color
 ) {
     Box(
         modifier = Modifier
             .fillMaxSize(0.48f)
             .clip(CircleShape)
             .border(2.5.dp, accentColor.copy(alpha = 0.7f), CircleShape)
-            .background(Color(0xFF161824)),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
-        if (artworkRequest != null) {
-            AsyncImage(
-                model = artworkRequest,
-                contentDescription = "Album Art",
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.radialGradient(
-                            listOf(
-                                accentColor.copy(alpha = 0.85f),
-                                dominantColor,
-                                Color(0xFF0F1018)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    rotationZ = currentRotationProvider()
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            if (artworkRequest != null) {
+                AsyncImage(
+                    model = artworkRequest,
+                    contentDescription = "Album Art",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    accentColor.copy(alpha = 0.85f),
+                                    dominantColor,
+                                    discSurface
+                                )
                             )
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(
+                            imageVector = Icons.Rounded.MusicNote,
+                            contentDescription = null,
+                            tint = grooveColor,
+                            modifier = Modifier.size(28.dp)
                         )
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Icon(
-                        imageVector = Icons.Rounded.MusicNote,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(28.dp)
-                    )
-                    val labelText = currentItem?.title?.take(3)?.uppercase() ?: "MP"
-                    Text(
-                        text = labelText,
-                        color = Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 1.sp
-                    )
+                        val labelText = currentItem?.title?.take(3)?.uppercase() ?: "MP"
+                        Text(
+                            text = labelText,
+                            color = grooveColor,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.sp
+                        )
+                    }
                 }
             }
         }
@@ -934,8 +1198,8 @@ private fun VinylCenterLabel(
             modifier = Modifier
                 .size(24.dp)
                 .clip(CircleShape)
-                .background(Color.Black)
-                .border(2.dp, Color(0xFFD4AF37), CircleShape)
+                .background(discSurface)
+                .border(2.dp, MaterialTheme.colorScheme.tertiary, CircleShape)
         )
     }
 }
@@ -952,13 +1216,13 @@ private fun CoverArtCard(
         modifier = Modifier
             .fillMaxSize()
             .shadow(
-                elevation = if (isPlaying) 26.dp else 12.dp,
+                elevation = if (isPlaying) 22.dp else 10.dp,
                 shape = RoundedCornerShape(26.dp),
-                ambientColor = accentColor.copy(alpha = 0.4f),
-                spotColor = accentColor.copy(alpha = 0.55f)
+                ambientColor = accentColor.copy(alpha = 0.35f),
+                spotColor = accentColor.copy(alpha = 0.45f)
             )
             .clip(RoundedCornerShape(26.dp))
-            .background(Color(0xFF131520)),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
         if (artworkRequest != null) {
@@ -990,9 +1254,9 @@ private fun CoverArtFallbackPlaceholder(
             .background(
                 Brush.radialGradient(
                     listOf(
-                        accentColor.copy(alpha = 0.35f),
-                        dominantColor.copy(alpha = 0.5f),
-                        Color(0xFF0E101A)
+                        accentColor.copy(alpha = 0.28f),
+                        dominantColor.copy(alpha = 0.35f),
+                        MaterialTheme.colorScheme.surfaceContainerHigh
                     )
                 )
             ),
@@ -1017,7 +1281,7 @@ private fun CoverArtFallbackPlaceholder(
             Spacer(modifier = Modifier.height(12.dp))
             Text(
                 text = title,
-                color = Color.White.copy(alpha = 0.9f),
+                color = MaterialTheme.colorScheme.onSurface,
                 fontWeight = FontWeight.Bold,
                 fontSize = 13.sp,
                 maxLines = 1
@@ -1029,22 +1293,35 @@ private fun CoverArtFallbackPlaceholder(
 @Composable
 private fun ThumbnailModeBadge(
     isVinylMode: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        shape = RoundedCornerShape(10.dp),
-        color = Color(0x99000000),
-        border = BorderStroke(0.8.dp, Color(0x33FFFFFF)),
+        onClick = onClick,
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
     ) {
-        Text(
-            text = if (isVinylMode) "VINYL • TAP TO FLIP" else "COVER ART • TAP TO FLIP",
-            fontSize = 9.sp,
-            fontWeight = FontWeight.Bold,
-            color = Color(0xDDFFFFFF),
-            letterSpacing = 0.8.sp,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = if (isVinylMode) Icons.Rounded.Album else Icons.Rounded.Image,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = if (isVinylMode) "VINYL • TAP TO FLIP" else "COVER ART • TAP TO FLIP",
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                letterSpacing = 0.6.sp
+            )
+        }
     }
 }
 
@@ -1056,17 +1333,16 @@ private fun PlaybackStatusBadge(
 ) {
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = Color(0xD90F111A),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
         border = BorderStroke(1.dp, accentColor.copy(alpha = 0.45f)),
         modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             EqualizerBars(isPlaying = isPlaying, color = accentColor)
-            Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = if (isPlaying) "PLAYING" else "PAUSED",
                 fontSize = 9.sp,
@@ -1158,14 +1434,14 @@ private fun NowPlayingFormatBadges(
 
         Surface(
             shape = RoundedCornerShape(8.dp),
-            color = Color(0x22FFFFFF),
-            border = BorderStroke(1.dp, Color(0x33FFFFFF))
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
         ) {
             Text(
                 text = formatText,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color(0xFFC0C0D0),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontFamily = FontFamily.Monospace,
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
             )

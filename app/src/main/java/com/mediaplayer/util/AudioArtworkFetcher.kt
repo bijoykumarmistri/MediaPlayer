@@ -38,16 +38,6 @@ class AudioArtworkFetcher(
 ) : Fetcher {
 
     companion object {
-        private val maxMemory = (Runtime.getRuntime().maxMemory() / 1024).toInt() // KB
-        private val cacheSize = (maxMemory / 32).coerceIn(4096, 32768) // 4MB - 32MB in KB
-
-        // In-memory bitmap cache sized by actual byte count to prevent OutOfMemoryError
-        val memoryCache = object : LruCache<Uri, Bitmap>(cacheSize) {
-            override fun sizeOf(key: Uri, value: Bitmap): Int {
-                return (value.byteCount / 1024).coerceAtLeast(1)
-            }
-        }
-
         // Bounded negative cache (max 500 items) to prevent unbounded memory growth
         private val noArtworkLru = LruCache<Uri, Boolean>(500)
 
@@ -78,7 +68,6 @@ class AudioArtworkFetcher(
         }
 
         fun clearMemoryCache() {
-            memoryCache.evictAll()
             noArtworkLru.evictAll()
         }
 
@@ -96,16 +85,7 @@ class AudioArtworkFetcher(
             )
         }
 
-        // 2. Check in-memory bitmap cache
-        val cachedBitmap = memoryCache.get(uri)
-        if ((cachedBitmap != null) && (!cachedBitmap.isRecycled)) {
-            return@withContext DrawableResult(
-                drawable = cachedBitmap.toDrawable(context.resources),
-                isSampled = false,
-                dataSource = DataSource.MEMORY
-            )
-        }
-
+        // 2. Determine target dimensions
         val targetW = (options.size.width as? Dimension.Pixels)?.px?.coerceIn(96, 512) ?: 144
         val targetH = (options.size.height as? Dimension.Pixels)?.px?.coerceIn(96, 512) ?: 144
 
@@ -115,7 +95,6 @@ class AudioArtworkFetcher(
             if (isAlbumArtUri) {
                 val decoded = decodeAlbumArtUri(targetW, targetH)
                 if (decoded != null) {
-                    memoryCache.put(uri, decoded)
                     return@withContext DrawableResult(
                         drawable = decoded.toDrawable(context.resources),
                         isSampled = true,
@@ -131,7 +110,6 @@ class AudioArtworkFetcher(
             } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 try {
                     val thumb = context.contentResolver.loadThumbnail(uri, Size(targetW, targetH), null)
-                    memoryCache.put(uri, thumb)
                     return@withContext DrawableResult(
                         drawable = thumb.toDrawable(context.resources),
                         isSampled = true,
@@ -150,7 +128,7 @@ class AudioArtworkFetcher(
 
         // 4. For non-MediaStore URIs (e.g. SAF folders / OTG drives), fallback to throttled retriever
         extractionSemaphore.withPermit {
-            // Re-check caches after acquiring permit
+            // Re-check negative cache after acquiring permit
             if (noArtworkCache.contains(uri)) {
                 return@withPermit DrawableResult(
                     drawable = emptyArtworkDrawable,
@@ -158,18 +136,10 @@ class AudioArtworkFetcher(
                     dataSource = DataSource.MEMORY
                 )
             }
-            val cachedAfterWait = memoryCache.get(uri)
-            if ((cachedAfterWait != null) && (!cachedAfterWait.isRecycled)) {
-                return@withPermit DrawableResult(
-                    drawable = cachedAfterWait.toDrawable(context.resources),
-                    isSampled = false,
-                    dataSource = DataSource.MEMORY
-                )
-            }
 
             var bitmap: Bitmap? = null
 
-            // 3. Low-latency embedded picture extraction via MediaMetadataRetriever
+            // Low-latency embedded picture extraction via MediaMetadataRetriever
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, uri)
@@ -199,7 +169,6 @@ class AudioArtworkFetcher(
             }
 
             if (bitmap != null) {
-                memoryCache.put(uri, bitmap)
                 DrawableResult(
                     drawable = bitmap.toDrawable(context.resources),
                     isSampled = true,
@@ -222,17 +191,18 @@ class AudioArtworkFetcher(
             return try {
                 val source = ImageDecoder.createSource(context.contentResolver, uri)
                 ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
-                    decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    decoder.allocator = if (options.config != Bitmap.Config.HARDWARE) {
+                        ImageDecoder.ALLOCATOR_SOFTWARE
+                    } else {
+                        ImageDecoder.ALLOCATOR_DEFAULT
+                    }
                     val srcW = info.size.width
                     val srcH = info.size.height
-                    if (srcW > targetW && srcH > targetH && srcW > 0 && srcH > 0) {
-                        var sampleSize = 1
-                        while (srcW / (sampleSize * 2) >= targetW && srcH / (sampleSize * 2) >= targetH) {
-                            sampleSize *= 2
-                        }
-                        if (sampleSize > 1) {
-                            decoder.setTargetSampleSize(sampleSize)
-                        }
+                    if ((srcW > targetW || srcH > targetH) && srcW > 0 && srcH > 0) {
+                        val scale = minOf(targetW.toFloat() / srcW, targetH.toFloat() / srcH)
+                        val scaledW = (srcW * scale).toInt().coerceAtLeast(1)
+                        val scaledH = (srcH * scale).toInt().coerceAtLeast(1)
+                        decoder.setTargetSize(scaledW, scaledH)
                     }
                 }
             } catch (_: Throwable) {
@@ -253,6 +223,7 @@ class AudioArtworkFetcher(
                 }
                 val decodeOpts = BitmapFactory.Options().apply {
                     inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.RGB_565
                 }
                 context.contentResolver.openInputStream(uri)?.use { stream ->
                     BitmapFactory.decodeStream(stream, null, decodeOpts)

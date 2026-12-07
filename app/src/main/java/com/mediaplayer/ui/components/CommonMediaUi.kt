@@ -4,8 +4,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -37,15 +39,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +59,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mediaplayer.data.MediaItemModel
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 
 data class VideoFolderItem(
     val name: String,
@@ -166,20 +176,31 @@ fun PermissionOnboardingCard(
                 Text("Grant permission to browse device video and audiophile music, or pick single media files.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f))
                 Spacer(modifier = Modifier.height(8.dp))
                 Row {
+                    val grantInteraction = remember { MutableInteractionSource() }
+                    val grantCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = grantInteraction,
+                        defaultRadius = 8.dp,
+                        pressedRadius = 14.dp
+                    )
                     Button(
                         onClick = onRequestPermission,
+                        interactionSource = grantInteraction,
+                        modifier = Modifier.expressivePressScale(grantInteraction, pressedScale = 0.95f),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        shape = RoundedCornerShape(8.dp),
+                        shape = RoundedCornerShape(grantCorner),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
                         Text("Grant Permission", fontWeight = FontWeight.Bold, fontSize = 11.sp)
                     }
                     Spacer(modifier = Modifier.width(8.dp))
+                    val pickInteraction = remember { MutableInteractionSource() }
                     OutlinedButton(
                         onClick = onPickFiles,
+                        interactionSource = pickInteraction,
+                        modifier = Modifier.expressivePressScale(pickInteraction, pressedScale = 0.95f),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                     ) {
@@ -218,13 +239,21 @@ fun EmptyStateView(
         Spacer(modifier = Modifier.height(4.dp))
         Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 24.dp))
         Spacer(modifier = Modifier.height(16.dp))
+        val ctaInteraction = remember { MutableInteractionSource() }
+        val ctaCorner by rememberExpressivePressCornerRadius(
+            interactionSource = ctaInteraction,
+            defaultRadius = 12.dp,
+            pressedRadius = 18.dp
+        )
         Button(
             onClick = onAction,
+            interactionSource = ctaInteraction,
+            modifier = Modifier.expressivePressScale(ctaInteraction, pressedScale = 0.96f),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary
             ),
-            shape = RoundedCornerShape(12.dp)
+            shape = RoundedCornerShape(ctaCorner)
         ) {
             Icon(Icons.Rounded.FileOpen, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary)
             Spacer(modifier = Modifier.width(8.dp))
@@ -240,46 +269,73 @@ fun FloatingDockItem(
     icon: ImageVector,
     label: String,
     modifier: Modifier = Modifier,
-    activeColor: Color = MaterialTheme.colorScheme.primary
+    unselectedIcon: ImageVector = icon,
+    activeColor: Color = MaterialTheme.colorScheme.onPrimaryContainer
 ) {
+    val isReducedMotion = LocalReducedMotion.current
     val interactionSource = remember { MutableInteractionSource() }
     val haptic = LocalHapticFeedback.current
-    val itemColor = if (selected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant
+    val itemColor by animateExpressiveColorAsState(
+        targetValue = if (selected) activeColor else MaterialTheme.colorScheme.onSurfaceVariant,
+        label = "floatingDockItemColor"
+    )
+    val iconScale by animateFloatAsState(
+        targetValue = if (selected) 1.06f else 1f,
+        animationSpec = if (isReducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+        label = "floatingDockIconScale"
+    )
 
     Box(
         modifier = modifier
             .fillMaxHeight()
-            .clip(RoundedCornerShape(20.dp))
-            .clickable(
-                interactionSource = interactionSource,
-                indication = null,
+            .expressivePressScale(interactionSource = interactionSource, pressedScale = 0.94f)
+            .clip(CircleShape)
+            .selectable(
+                selected = selected,
                 onClick = {
                     try {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     } catch (_: Exception) {}
                     onClick()
-                }
+                },
+                role = Role.Tab,
+                interactionSource = interactionSource,
+                indication = ripple(
+                    bounded = true,
+                    color = MaterialTheme.colorScheme.primary
+                )
             ),
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier.padding(horizontal = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Icon(
-                imageVector = icon,
+                imageVector = if (selected) icon else unselectedIcon,
                 contentDescription = label,
                 tint = itemColor,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier
+                    .size(22.dp)
+                    .graphicsLayer {
+                        scaleX = iconScale
+                        scaleY = iconScale
+                    }
             )
             Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = label,
                 color = itemColor,
-                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                fontSize = 11.sp,
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 11.5.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    letterSpacing = 0.1.sp
+                ),
                 maxLines = 1,
-                letterSpacing = (-0.1).sp
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -292,6 +348,7 @@ fun DeleteMediaConfirmDialog(
     onDismiss: () -> Unit
 ) {
     if (items.isEmpty()) return
+    val haptic = LocalHapticFeedback.current
     val isSingle = items.size == 1
     val singleItem = items.first()
     val totalBytes = items.sumOf { it.sizeBytes }
@@ -400,7 +457,10 @@ fun DeleteMediaConfirmDialog(
         },
         confirmButton = {
             Button(
-                onClick = onConfirm,
+                onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                    onConfirm()
+                },
                 shape = RoundedCornerShape(12.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.error,

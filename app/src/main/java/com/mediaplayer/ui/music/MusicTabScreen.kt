@@ -1,10 +1,18 @@
 package com.mediaplayer.ui.music
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -12,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,11 +69,13 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalMinimumInteractiveComponentSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,13 +86,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.mediaplayer.data.MediaItemModel
@@ -92,17 +109,33 @@ import com.mediaplayer.ui.components.deduplicateLazyKeys
 import com.mediaplayer.ui.components.formatFileSize
 import com.mediaplayer.ui.components.formatFolderDuration
 import com.mediaplayer.ui.components.shareMediaFiles
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.reducedMotionFadeIn
+import com.mediaplayer.ui.theme.reducedMotionFadeOut
+import com.mediaplayer.ui.theme.reducedMotionFadeTransform
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
+import com.mediaplayer.ui.theme.rememberPredictiveBackMaxShiftDp
+import com.mediaplayer.ui.theme.rememberPredictiveBackMotion
 import com.mediaplayer.ui.video.InfoTextRow
 import com.mediaplayer.ui.video.formatTimeMs
 import com.mediaplayer.util.AudioFormatUtils
 
-private val FallbackProceduralPalettes = listOf(
-    listOf(Color(0xFF1E2640), Color(0xFF0D1B2A)),
-    listOf(Color(0xFF2E1C38), Color(0xFF1A0F24)),
-    listOf(Color(0xFF1B3B36), Color(0xFF0F2320)),
-    listOf(Color(0xFF382D1C), Color(0xFF221A0F)),
-    listOf(Color(0xFF1E3240), Color(0xFF101B24))
-)
+@Composable
+private fun rememberFallbackProceduralPalette(itemId: Long): List<Color> {
+    val scheme = MaterialTheme.colorScheme
+    return remember(itemId, scheme) {
+        val palettes = listOf(
+            listOf(scheme.primaryContainer, scheme.surfaceContainerHigh),
+            listOf(scheme.secondaryContainer, scheme.surfaceContainerHigh),
+            listOf(scheme.tertiaryContainer, scheme.surfaceContainerHigh),
+            listOf(scheme.primary.copy(alpha = 0.24f), scheme.surfaceContainerHighest),
+            listOf(scheme.tertiary.copy(alpha = 0.24f), scheme.surfaceContainerHighest)
+        )
+        palettes[(itemId % palettes.size).toInt().coerceAtLeast(0)]
+    }
+}
 
 @Composable
 fun MusicFolderListItem(
@@ -126,20 +159,29 @@ fun MusicFolderListItem(
         } else null
     }
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardCorner by rememberExpressivePressCornerRadius(
+        interactionSource = interactionSource,
+        defaultRadius = 14.dp,
+        pressedRadius = 18.dp
+    )
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(cardCorner),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 5.dp)
+            .expressivePressScale(interactionSource = interactionSource, pressedScale = 0.97f)
     ) {
         Row(
             modifier = Modifier.padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             // 16:9 Thumbnail Box with Scrim and Badges
+            var hasRealArtwork by remember(artUri) { mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .size(width = 112.dp, height = 70.dp)
@@ -147,23 +189,7 @@ fun MusicFolderListItem(
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center
             ) {
-                if (imageRequest != null) {
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x22000000), Color(0x88000000))
-                                )
-                            )
-                    )
-                } else {
+                if (!hasRealArtwork) {
                     Icon(
                         imageVector = Icons.Rounded.Folder,
                         contentDescription = null,
@@ -171,18 +197,44 @@ fun MusicFolderListItem(
                         modifier = Modifier.size(36.dp)
                     )
                 }
+                if (imageRequest != null) {
+                    AsyncImage(
+                        model = imageRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { state ->
+                            hasRealArtwork = state.result.drawable is android.graphics.drawable.BitmapDrawable
+                        },
+                        onError = { hasRealArtwork = false },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (hasRealArtwork) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.14f),
+                                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.54f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
 
                 // Duration badge at bottom-right
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(5.dp)
-                        .background(Color(0xCC000000), RoundedCornerShape(4.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f), RoundedCornerShape(4.dp))
                         .padding(horizontal = 5.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = formatFolderDuration(folder.totalDurationMs),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace
@@ -277,15 +329,25 @@ fun MusicFolderGridItem(
         } else null
     }
 
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardCorner by rememberExpressivePressCornerRadius(
+        interactionSource = interactionSource,
+        defaultRadius = 16.dp,
+        pressedRadius = 22.dp
+    )
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
+        interactionSource = interactionSource,
+        shape = RoundedCornerShape(cardCorner),
         color = MaterialTheme.colorScheme.surfaceContainer,
         border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = modifier.fillMaxWidth()
+        modifier = modifier
+            .fillMaxWidth()
+            .expressivePressScale(interactionSource = interactionSource, pressedScale = 0.97f)
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             // 16:10 Thumbnail Banner
+            var hasRealArtwork by remember(artUri) { mutableStateOf(false) }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -294,23 +356,7 @@ fun MusicFolderGridItem(
                     .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                 contentAlignment = Alignment.Center
             ) {
-                if (imageRequest != null) {
-                    AsyncImage(
-                        model = imageRequest,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(Color(0x33000000), Color(0x88000000))
-                                )
-                            )
-                    )
-                } else {
+                if (!hasRealArtwork) {
                     Icon(
                         imageVector = Icons.Rounded.Folder,
                         contentDescription = null,
@@ -318,13 +364,39 @@ fun MusicFolderGridItem(
                         modifier = Modifier.size(42.dp)
                     )
                 }
+                if (imageRequest != null) {
+                    AsyncImage(
+                        model = imageRequest,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        onSuccess = { state ->
+                            hasRealArtwork = state.result.drawable is android.graphics.drawable.BitmapDrawable
+                        },
+                        onError = { hasRealArtwork = false },
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    if (hasRealArtwork) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.20f),
+                                            MaterialTheme.colorScheme.scrim.copy(alpha = 0.54f)
+                                        )
+                                    )
+                                )
+                        )
+                    }
+                }
 
                 // Top-Left Folder Badge
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(6.dp)
-                        .background(Color(0xCC000000), RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -337,7 +409,7 @@ fun MusicFolderGridItem(
                         Spacer(modifier = Modifier.width(4.dp))
                         Text(
                             text = "${folder.tracks.size}",
-                            color = Color.White,
+                            color = MaterialTheme.colorScheme.onSurface,
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -367,12 +439,12 @@ fun MusicFolderGridItem(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(6.dp)
-                        .background(Color(0xD9000000), RoundedCornerShape(6.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = formatFolderDuration(folder.totalDurationMs),
-                        color = Color.White,
+                        color = MaterialTheme.colorScheme.onSurface,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         fontFamily = FontFamily.Monospace
@@ -437,26 +509,40 @@ fun MusicCardItem(
         resolveAudioBadgeText(item)
     }
 
-    val fallbackColors = remember(item.id) {
-        FallbackProceduralPalettes[(item.id % FallbackProceduralPalettes.size).toInt().coerceAtLeast(0)]
-    }
+    val fallbackColors = rememberFallbackProceduralPalette(item.id)
 
+    val cardInteractionSource = remember { MutableInteractionSource() }
+    val cardCorner by rememberExpressivePressCornerRadius(
+        interactionSource = cardInteractionSource,
+        defaultRadius = 14.dp,
+        pressedRadius = 20.dp
+    )
+    val cardBorderColor by animateExpressiveColorAsState(
+        targetValue = if (isSelected || isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        label = "musicCardBorder"
+    )
+    val cardContainerColor by animateExpressiveColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+        label = "musicCardContainer"
+    )
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .border(
-                if (isSelected) 2.dp else 1.dp,
-                if (isSelected || isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                RoundedCornerShape(14.dp)
-            )
+            .expressivePressScale(interactionSource = cardInteractionSource, pressedScale = 0.97f)
+            .clip(RoundedCornerShape(cardCorner))
             .combinedClickable(
+                interactionSource = cardInteractionSource,
+                indication = androidx.compose.material3.ripple(),
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(cardCorner),
+        border = androidx.compose.foundation.BorderStroke(
+            if (isSelected) 2.dp else 1.dp,
+            cardBorderColor
+        ),
         colors = CardDefaults.cardColors(
-            containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
+            containerColor = cardContainerColor
         )
     ) {
         Column {
@@ -490,6 +576,12 @@ private fun MusicCardArtworkBox(
     isHiRes: Boolean,
     badgeText: String
 ) {
+    val isReducedMotion = LocalReducedMotion.current
+    val hasArtworkCandidate = imageRequest != null &&
+        item.artworkUri != null &&
+        !com.mediaplayer.util.AudioArtworkFetcher.noArtworkCache.contains(item.artworkUri)
+    var hasRealArtwork by remember(item.artworkUri) { mutableStateOf(false) }
+    val showFallback = !hasArtworkCandidate || !hasRealArtwork
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -497,57 +589,79 @@ private fun MusicCardArtworkBox(
             .background(Brush.linearGradient(fallbackColors)),
         contentAlignment = Alignment.Center
     ) {
-        Icon(
-            imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
-            contentDescription = null,
-            tint = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(48.dp)
-        )
-
-        if (imageRequest != null && item.artworkUri != null && !com.mediaplayer.util.AudioArtworkFetcher.noArtworkCache.contains(item.artworkUri)) {
+        if (showFallback) {
+            Icon(
+                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.MusicNote,
+                contentDescription = null,
+                tint = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(48.dp)
+            )
+        }
+        if (hasArtworkCandidate) {
             AsyncImage(
                 model = imageRequest,
                 contentDescription = item.title,
                 contentScale = ContentScale.Crop,
+                onSuccess = { state ->
+                    hasRealArtwork = state.result.drawable is android.graphics.drawable.BitmapDrawable
+                },
+                onError = { hasRealArtwork = false },
                 modifier = Modifier.fillMaxSize()
             )
-        }
-
-        if (isSelectionMode) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(6.dp)
-                    .size(24.dp)
-                    .clip(CircleShape)
-                    .background(if (isSelected) MaterialTheme.colorScheme.primary else Color(0x99000000))
-                    .border(1.5.dp, if (isSelected) MaterialTheme.colorScheme.primary else Color.White, CircleShape),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isSelected) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = "Selected",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
+            if (hasRealArtwork) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(
+                                    MaterialTheme.colorScheme.scrim.copy(alpha = 0.14f),
+                                    Color.Transparent,
+                                    MaterialTheme.colorScheme.scrim.copy(alpha = 0.45f)
+                                )
+                            )
+                        )
+                )
             }
         }
 
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(CircleShape)
-                .background(Color(0x88000000)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
-                contentDescription = null,
-                tint = if (isPlaying) MaterialTheme.colorScheme.primary else Color.White,
-                modifier = Modifier.size(22.dp)
+        val selectionPopSpec = remember {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 3200f
             )
+        }
+        AnimatedVisibility(
+            visible = isSelectionMode,
+            enter = if (isReducedMotion) reducedMotionFadeIn() else fadeIn(tween(90)) + scaleIn(initialScale = 0.72f, animationSpec = selectionPopSpec),
+            exit = if (isReducedMotion) reducedMotionFadeOut() else fadeOut(tween(90)) + scaleOut(targetScale = 0.72f, animationSpec = selectionPopSpec),
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(6.dp)
+        ) {
+            MusicSelectionIndicator(isSelected = isSelected)
+        }
+
+        if (isPlaying || showFallback) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(6.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isPlaying) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f)
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) Icons.Rounded.GraphicEq else Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = if (isPlaying) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
 
         Box(
@@ -555,12 +669,12 @@ private fun MusicCardArtworkBox(
                 .align(Alignment.TopStart)
                 .padding(6.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(if (isHiRes) Color(0xCCFFD54F) else Color(0xCC00E5FF))
+                .background(if (isHiRes) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.secondaryContainer)
                 .padding(horizontal = 5.dp, vertical = 2.dp)
         ) {
             Text(
                 text = badgeText,
-                color = Color.Black,
+                color = if (isHiRes) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSecondaryContainer,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -571,12 +685,12 @@ private fun MusicCardArtworkBox(
                 .align(Alignment.BottomEnd)
                 .padding(6.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .background(Color(0xCC000000))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f))
                 .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
             Text(
                 text = formatTimeMs(item.durationMs),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold
@@ -616,16 +730,18 @@ private fun MusicCardFooterRow(
             )
         }
 
-        IconButton(
-            onClick = onShowOptions,
-            modifier = Modifier.size(28.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Options",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
+            IconButton(
+                onClick = onShowOptions,
+                modifier = Modifier.size(32.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
@@ -665,43 +781,53 @@ fun MusicListItem(
         resolveAudioBadgeText(item)
     }
 
-    val fallbackColors = remember(item.id) {
-        FallbackProceduralPalettes[(item.id % FallbackProceduralPalettes.size).toInt().coerceAtLeast(0)]
-    }
+    val fallbackColors = rememberFallbackProceduralPalette(item.id)
 
+    val rowInteractionSource = remember { MutableInteractionSource() }
+    val rowCorner by rememberExpressivePressCornerRadius(
+        interactionSource = rowInteractionSource,
+        defaultRadius = 14.dp,
+        pressedRadius = 18.dp
+    )
+    val rowBgColor by animateExpressiveColorAsState(
+        targetValue = when {
+            isSelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.50f)
+            isPlaying -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.28f)
+            else -> MaterialTheme.colorScheme.surfaceContainer
+        },
+        label = "musicListRowBg"
+    )
+    val rowBorderColor by animateExpressiveColorAsState(
+        targetValue = if (isSelected || isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+        label = "musicListRowBorder"
+    )
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                when {
-                    isSelected -> MaterialTheme.colorScheme.primaryContainer
-                    isPlaying -> MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    else -> MaterialTheme.colorScheme.surfaceContainer
-                }
-            )
+            .expressivePressScale(interactionSource = rowInteractionSource, pressedScale = 0.98f)
+            .clip(RoundedCornerShape(rowCorner))
+            .background(rowBgColor)
             .border(
                 if (isSelected) 2.dp else 1.dp,
-                if (isSelected || isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                RoundedCornerShape(14.dp)
+                rowBorderColor,
+                RoundedCornerShape(rowCorner)
             )
             .combinedClickable(
+                interactionSource = rowInteractionSource,
+                indication = androidx.compose.material3.ripple(),
                 onClick = onClick,
                 onLongClick = onLongClick
             )
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (isSelectionMode) {
-            MusicSelectionIndicator(isSelected = isSelected)
-            Spacer(modifier = Modifier.width(8.dp))
-        }
-
         MusicListThumbnailBox(
             item = item,
             imageRequest = imageRequest,
             fallbackColors = fallbackColors,
-            isPlaying = isPlaying
+            isPlaying = isPlaying,
+            isSelected = isSelected,
+            isSelectionMode = isSelectionMode
         )
 
         Spacer(modifier = Modifier.width(12.dp))
@@ -714,31 +840,52 @@ fun MusicListItem(
             modifier = Modifier.weight(1f)
         )
 
-        IconButton(
-            onClick = onShowOptions,
-            modifier = Modifier.size(32.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.MoreVert,
-                contentDescription = "Options",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(18.dp)
-            )
+        CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
+            IconButton(
+                onClick = onShowOptions,
+                modifier = Modifier.size(34.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreVert,
+                    contentDescription = "Options",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
 private fun MusicSelectionIndicator(isSelected: Boolean) {
+    val isReducedMotion = LocalReducedMotion.current
+    val bgColor by animateExpressiveColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest,
+        label = "musicSelectionBg"
+    )
+    val borderColor by animateExpressiveColorAsState(
+        targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline,
+        label = "musicSelectionBorder"
+    )
     Box(
         modifier = Modifier
             .size(24.dp)
             .clip(CircleShape)
-            .background(if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainerHighest)
-            .border(1.5.dp, if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline, CircleShape),
+            .background(bgColor)
+            .border(1.5.dp, borderColor, CircleShape),
         contentAlignment = Alignment.Center
     ) {
-        if (isSelected) {
+        val checkScaleSpec = remember {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 3200f
+            )
+        }
+        AnimatedVisibility(
+            visible = isSelected,
+            enter = if (isReducedMotion) reducedMotionFadeIn() else scaleIn(initialScale = 0.5f, animationSpec = checkScaleSpec) + fadeIn(tween(80)),
+            exit = if (isReducedMotion) reducedMotionFadeOut() else scaleOut(targetScale = 0.5f, animationSpec = checkScaleSpec) + fadeOut(tween(80))
+        ) {
             Icon(
                 imageVector = Icons.Rounded.Check,
                 contentDescription = "Selected",
@@ -754,8 +901,11 @@ private fun MusicListThumbnailBox(
     item: MediaItemModel,
     imageRequest: ImageRequest?,
     fallbackColors: List<Color>,
-    isPlaying: Boolean
+    isPlaying: Boolean,
+    isSelected: Boolean = false,
+    isSelectionMode: Boolean = false
 ) {
+    val isReducedMotion = LocalReducedMotion.current
     Box(
         modifier = Modifier
             .size(60.dp)
@@ -780,17 +930,34 @@ private fun MusicListThumbnailBox(
             )
         }
 
+        val selectionPopSpec = remember {
+            spring<Float>(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = 3200f
+            )
+        }
+        AnimatedVisibility(
+            visible = isSelectionMode,
+            enter = if (isReducedMotion) reducedMotionFadeIn() else fadeIn(tween(90)) + scaleIn(initialScale = 0.72f, animationSpec = selectionPopSpec),
+            exit = if (isReducedMotion) reducedMotionFadeOut() else fadeOut(tween(90)) + scaleOut(targetScale = 0.72f, animationSpec = selectionPopSpec),
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(3.dp)
+        ) {
+            MusicSelectionIndicator(isSelected = isSelected)
+        }
+
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(2.dp)
                 .clip(RoundedCornerShape(4.dp))
-                .background(Color(0xCC000000))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f))
                 .padding(horizontal = 4.dp, vertical = 1.dp)
         ) {
             Text(
                 text = formatTimeMs(item.durationMs),
-                color = Color.White,
+                color = MaterialTheme.colorScheme.onSurface,
                 fontSize = 8.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Bold
@@ -833,7 +1000,7 @@ private fun MusicListMetadataColumn(
                 text = badgeText,
                 fontSize = 9.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (isHiRes) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
+                color = if (isHiRes) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onPrimaryContainer,
                 modifier = Modifier
                     .clip(RoundedCornerShape(4.dp))
                     .background(if (isHiRes) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.primaryContainer)
@@ -989,7 +1156,8 @@ fun MusicCategoryFilterPills(
     LazyRow(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
+            .padding(vertical = 6.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         items(
@@ -998,17 +1166,33 @@ fun MusicCategoryFilterPills(
             contentType = { "music_filter_pill" }
         ) { tab: String ->
             val isSelected = tab == selectedTab
-            val pillBg = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer
-            val pillBorder = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant
+            val isReducedMotion = LocalReducedMotion.current
+            val pillInteractionSource = remember { MutableInteractionSource() }
+            val colorSpec = if (isReducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec<Color>()
+            val pillBg by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                animationSpec = colorSpec,
+                label = "musicPillBg"
+            )
+            val pillBorder by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                animationSpec = colorSpec,
+                label = "musicPillBorder"
+            )
             val pillContentColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
             val pillIconColor = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
 
             Box(
                 modifier = Modifier
+                    .expressivePressScale(interactionSource = pillInteractionSource, pressedScale = 0.94f)
                     .clip(RoundedCornerShape(20.dp))
                     .background(pillBg)
                     .border(1.dp, pillBorder, RoundedCornerShape(20.dp))
-                    .clickable { onFilterTabSelect(tab) }
+                    .clickable(
+                        interactionSource = pillInteractionSource,
+                        indication = androidx.compose.material3.ripple(),
+                        onClick = { onFilterTabSelect(tab) }
+                    )
                     .padding(horizontal = 14.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
@@ -1099,22 +1283,29 @@ fun MusicTabScreen(
     searchQuery: String = "",
     selectedMediaItems: Set<MediaItemModel> = emptySet(),
     onToggleSelectItem: (MediaItemModel) -> Unit = {},
-    onStartSelection: (MediaItemModel) -> Unit = {}
+    onStartSelection: (MediaItemModel) -> Unit = {},
+    isPlayerObscured: Boolean = false
 ) {
     val context = LocalContext.current
     val recentThresholdEpochSec = remember { System.currentTimeMillis() / 1000L - 14L * 24L * 3600L }
     var selectedTrackDetails by remember { mutableStateOf<MediaItemModel?>(null) }
     var selectedTrackForOptions by remember { mutableStateOf<MediaItemModel?>(null) }
 
-    BackHandler(enabled = openedFolder != null) {
-        onOpenFolder(null)
-    }
+    val folderBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    val folderBackMotion = rememberPredictiveBackMotion(
+        state = folderBackState,
+        isActive = openedFolder != null
+    )
+    NavigationBackHandler(
+        state = folderBackState,
+        isBackEnabled = openedFolder != null && selectedMediaItems.isEmpty() && !isPlayerObscured,
+        onBackCompleted = { onOpenFolder(null) }
+    )
 
     val filterTabs = remember { listOf("All Tracks", "Folders", "Albums", "Artists", "Hi-Res / Lossless") }
 
-    val folderItems = remember(audioList, searchQuery, filterTab, recentThresholdEpochSec) {
-        if (filterTab != "Folders") emptyList()
-        else audioList.groupBy { audio ->
+    val folderItems = remember(audioList, searchQuery, recentThresholdEpochSec) {
+        audioList.groupBy { audio ->
             val name = audio.folderName.ifEmpty { "Music" }
             val path = audio.folderPath.ifEmpty { "/storage/emulated/0/Music" }
             name to path
@@ -1135,9 +1326,8 @@ fun MusicTabScreen(
         }
     }
 
-    val albumItems = remember(audioList, searchQuery, filterTab) {
-        if (filterTab != "Albums") emptyList()
-        else audioList.groupBy { it.album.ifEmpty { "Unknown Album" } }
+    val albumItems = remember(audioList, searchQuery) {
+        audioList.groupBy { it.album.ifEmpty { "Unknown Album" } }
             .map { (albumName, aList) ->
                 val firstTrack = aList.firstOrNull()
                 MusicFolderItem(
@@ -1154,9 +1344,8 @@ fun MusicTabScreen(
             }
     }
 
-    val artistItems = remember(audioList, searchQuery, filterTab) {
-        if (filterTab != "Artists") emptyList()
-        else audioList.groupBy { it.artist.ifEmpty { "Unknown Artist" } }
+    val artistItems = remember(audioList, searchQuery) {
+        audioList.groupBy { it.artist.ifEmpty { "Unknown Artist" } }
             .map { (artistName, aList) ->
                 MusicFolderItem(
                     name = artistName,
@@ -1171,39 +1360,87 @@ fun MusicTabScreen(
             }
     }
 
+    val isReducedMotion = LocalReducedMotion.current
+    val maxBackShiftDp = rememberPredictiveBackMaxShiftDp()
+    val slideInSpec = remember {
+        spring<IntOffset>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMediumLow
+        )
+    }
+    val slideOutSpec = remember {
+        spring<IntOffset>(
+            dampingRatio = Spring.DampingRatioNoBouncy,
+            stiffness = Spring.StiffnessMedium
+        )
+    }
+    val fadeInSpec = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+    val fadeOutSpec = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
     AnimatedContent<MusicFolderItem?>(
         targetState = openedFolder,
         transitionSpec = {
-            if (targetState != null) {
-                (slideInHorizontally(tween(250)) { it / 3 } + fadeIn(tween(250))).togetherWith(
-                    slideOutHorizontally(tween(250)) { -it / 3 } + fadeOut(tween(250))
+            if (isReducedMotion) {
+                reducedMotionFadeTransform()
+            } else if (targetState != null) {
+                (slideInHorizontally(slideInSpec) { it / 3 } + fadeIn(fadeInSpec)).togetherWith(
+                    slideOutHorizontally(slideOutSpec) { -it / 3 } + fadeOut(fadeOutSpec)
                 )
             } else {
-                (slideInHorizontally(tween(250)) { -it / 3 } + fadeIn(tween(250))).togetherWith(
-                    slideOutHorizontally(tween(250)) { it / 3 } + fadeOut(tween(250))
+                val exitSign = if (folderBackMotion.swipeEdge == NavigationEvent.EDGE_RIGHT) -1 else 1
+                (slideInHorizontally(slideInSpec) { -exitSign * (it / 3) } + fadeIn(fadeInSpec)).togetherWith(
+                    slideOutHorizontally(slideOutSpec) { exitSign * (it / 3) } + fadeOut(fadeOutSpec)
                 )
             }
         },
         label = "MusicFolderNavigationTransition"
     ) { currentFolder: MusicFolderItem? ->
         if (currentFolder != null) {
-            MusicOpenedFolderContent(
-                folder = currentFolder,
-                isGridView = isGridView,
-                sortOrder = sortOrder,
-                currentPlayingId = currentPlayingId,
-                selectedMediaItems = selectedMediaItems,
-                onPlayAudio = onPlayAudio,
-                onPickFiles = onPickFiles,
-                onShowOptions = { selectedTrackForOptions = it },
-                onDeleteAudio = onDeleteAudio,
-                onToggleSelectItem = onToggleSelectItem,
-                onStartSelection = onStartSelection,
-                context = context
-            )
+            val backProgress = folderBackMotion.progress
+            val folderBackScale = 1f - (backProgress * 0.06f)
+            val folderBackCorners = (backProgress * 22f).dp
+            val folderShiftDp = when (folderBackMotion.swipeEdge) {
+                NavigationEvent.EDGE_LEFT -> backProgress * maxBackShiftDp
+                NavigationEvent.EDGE_RIGHT -> -backProgress * maxBackShiftDp
+                else -> 0f
+            }.dp
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (!isReducedMotion && backProgress > 0f) {
+                            scaleX = folderBackScale
+                            scaleY = folderBackScale
+                            translationX = folderShiftDp.toPx()
+                            if (folderBackCorners > 0.dp) {
+                                clip = true
+                                shape = RoundedCornerShape(folderBackCorners)
+                            }
+                        }
+                    }
+            ) {
+                MusicOpenedFolderContent(
+                    folder = currentFolder,
+                    isGridView = isGridView,
+                    sortOrder = sortOrder,
+                    currentPlayingId = currentPlayingId,
+                    selectedMediaItems = selectedMediaItems,
+                    onPlayAudio = onPlayAudio,
+                    onPickFiles = onPickFiles,
+                    onShowOptions = { selectedTrackForOptions = it },
+                    onDeleteAudio = onDeleteAudio,
+                    onToggleSelectItem = onToggleSelectItem,
+                    onStartSelection = onStartSelection,
+                    context = context
+                )
+            }
         } else {
             Column(modifier = Modifier.fillMaxSize()) {
-                if (!hasPermission) {
+                AnimatedVisibility(
+                    visible = !hasPermission,
+                    enter = if (isReducedMotion) reducedMotionFadeIn() else expandVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                    exit = if (isReducedMotion) reducedMotionFadeOut() else shrinkVertically(MaterialTheme.motionScheme.fastSpatialSpec()) + fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                ) {
                     PermissionOnboardingCard(
                         onRequestPermission = onRequestPermission,
                         onPickFiles = onPickFiles
@@ -1216,72 +1453,86 @@ fun MusicTabScreen(
                     onFilterTabSelect = onFilterTabSelect
                 )
 
-                when (filterTab) {
-                    "Folders" -> MusicCollectionSection(
-                        title = "Folders (${folderItems.size})",
-                        icon = Icons.Rounded.Folder,
-                        items = folderItems,
-                        keySelector = { it.path + "/" + it.name },
-                        gridContentType = "folder_grid_card",
-                        listContentType = "folder_list_card",
-                        emptyTitle = "No music folders found",
-                        emptySubtitle = "Pick files from storage or connect a USB OTG drive to start playing.",
-                        isGridView = isGridView,
-                        onToggleView = onToggleView,
-                        onOpenItem = onOpenFolder,
-                        onPickFiles = onPickFiles,
-                        context = context
-                    )
+                val categoryFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                val categoryFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                AnimatedContent(
+                    targetState = filterTab,
+                    transitionSpec = {
+                        if (isReducedMotion) {
+                            reducedMotionFadeTransform()
+                        } else {
+                            fadeIn(categoryFadeIn) togetherWith fadeOut(categoryFadeOut)
+                        }
+                    },
+                    label = "MusicCategoryFilterTransition"
+                ) { activeFilterTab ->
+                    when (activeFilterTab) {
+                        "Folders" -> MusicCollectionSection(
+                            title = "Folders (${folderItems.size})",
+                            icon = Icons.Rounded.Folder,
+                            items = folderItems,
+                            keySelector = { it.path + "/" + it.name },
+                            gridContentType = "folder_grid_card",
+                            listContentType = "folder_list_card",
+                            emptyTitle = "No music folders found",
+                            emptySubtitle = "Pick files from storage or connect a USB OTG drive to start playing.",
+                            isGridView = isGridView,
+                            onToggleView = onToggleView,
+                            onOpenItem = onOpenFolder,
+                            onPickFiles = onPickFiles,
+                            context = context
+                        )
 
-                    "Albums" -> MusicCollectionSection(
-                        title = "Albums (${albumItems.size})",
-                        icon = Icons.Rounded.Album,
-                        items = albumItems,
-                        keySelector = { it.name },
-                        gridContentType = "album_grid_card",
-                        listContentType = "album_list_card",
-                        emptyTitle = "No albums found",
-                        emptySubtitle = "Pick files from storage or add audio with album metadata.",
-                        isGridView = isGridView,
-                        onToggleView = onToggleView,
-                        onOpenItem = onOpenFolder,
-                        onPickFiles = onPickFiles,
-                        context = context
-                    )
+                        "Albums" -> MusicCollectionSection(
+                            title = "Albums (${albumItems.size})",
+                            icon = Icons.Rounded.Album,
+                            items = albumItems,
+                            keySelector = { it.name },
+                            gridContentType = "album_grid_card",
+                            listContentType = "album_list_card",
+                            emptyTitle = "No albums found",
+                            emptySubtitle = "Pick files from storage or add audio with album metadata.",
+                            isGridView = isGridView,
+                            onToggleView = onToggleView,
+                            onOpenItem = onOpenFolder,
+                            onPickFiles = onPickFiles,
+                            context = context
+                        )
 
-                    "Artists" -> MusicCollectionSection(
-                        title = "Artists (${artistItems.size})",
-                        icon = Icons.Rounded.Person,
-                        items = artistItems,
-                        keySelector = { it.name },
-                        gridContentType = "artist_grid_card",
-                        listContentType = "artist_list_card",
-                        emptyTitle = "No artists found",
-                        emptySubtitle = "Pick files from storage or add audio with artist metadata.",
-                        isGridView = isGridView,
-                        onToggleView = onToggleView,
-                        onOpenItem = onOpenFolder,
-                        onPickFiles = onPickFiles,
-                        context = context
-                    )
+                        "Artists" -> MusicCollectionSection(
+                            title = "Artists (${artistItems.size})",
+                            icon = Icons.Rounded.Person,
+                            items = artistItems,
+                            keySelector = { it.name },
+                            gridContentType = "artist_grid_card",
+                            listContentType = "artist_list_card",
+                            emptyTitle = "No artists found",
+                            emptySubtitle = "Pick files from storage or add audio with artist metadata.",
+                            isGridView = isGridView,
+                            onToggleView = onToggleView,
+                            onOpenItem = onOpenFolder,
+                            onPickFiles = onPickFiles,
+                            context = context
+                        )
 
-                    else -> MusicTracksSection(
-                        audioList = audioList,
-                        filterTab = filterTab,
-                        sortOrder = sortOrder,
-                        isGridView = isGridView,
-                        currentPlayingId = currentPlayingId,
-                        selectedMediaItems = selectedMediaItems,
-                        onToggleView = onToggleView,
-                        onPlayAudio = onPlayAudio,
-                        onShuffleAll = onShuffleAll,
-                        onPickFiles = onPickFiles,
-                        onShowOptions = { selectedTrackForOptions = it },
-                        onDeleteAudio = onDeleteAudio,
-                        onToggleSelectItem = onToggleSelectItem,
-                        onStartSelection = onStartSelection,
-                        context = context
-                    )
+                        else -> MusicTracksSection(
+                            audioList = audioList,
+                            filterTab = activeFilterTab,
+                            sortOrder = sortOrder,
+                            isGridView = isGridView,
+                            currentPlayingId = currentPlayingId,
+                            selectedMediaItems = selectedMediaItems,
+                            onToggleView = onToggleView,
+                            onPlayAudio = onPlayAudio,
+                            onShuffleAll = onShuffleAll,
+                            onPickFiles = onPickFiles,
+                            onShowOptions = { selectedTrackForOptions = it },
+                            onDeleteAudio = onDeleteAudio,
+                            onToggleSelectItem = onToggleSelectItem,
+                            onStartSelection = onStartSelection,
+                            context = context
+                        )
+                    }
                 }
             }
         }
@@ -1350,27 +1601,39 @@ private fun MusicOpenedFolderContent(
     val sortedFolderTracks = remember(folder.tracks, sortOrder) {
         sortAudioTracks(folder.tracks, sortOrder)
     }
+    val isReducedMotion = LocalReducedMotion.current
+    val contentFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val contentFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
 
     Column(modifier = Modifier.fillMaxSize()) {
-        if (sortedFolderTracks.isEmpty()) {
-            EmptyStateView(
-                title = "No tracks in this folder",
-                subtitle = "Pick files from storage or choose another folder.",
-                onAction = onPickFiles
-            )
-        } else {
-            MusicTrackGridOrList(
-                tracks = sortedFolderTracks,
-                isGridView = isGridView,
-                currentPlayingId = currentPlayingId,
-                selectedMediaItems = selectedMediaItems,
-                onPlayAudio = { track -> onPlayAudio(track, sortedFolderTracks) },
-                onShowOptions = onShowOptions,
-                onDeleteAudio = onDeleteAudio,
-                onToggleSelectItem = onToggleSelectItem,
-                onStartSelection = onStartSelection,
-                context = context
-            )
+        AnimatedContent(
+            targetState = sortedFolderTracks.isEmpty(),
+            transitionSpec = {
+                if (isReducedMotion) reducedMotionFadeTransform()
+                else fadeIn(contentFadeIn) togetherWith fadeOut(contentFadeOut)
+            },
+            label = "MusicOpenedFolderEmptyState"
+        ) { isEmpty ->
+            if (isEmpty) {
+                EmptyStateView(
+                    title = "No tracks in this folder",
+                    subtitle = "Pick files from storage or choose another folder.",
+                    onAction = onPickFiles
+                )
+            } else {
+                MusicTrackGridOrList(
+                    tracks = sortedFolderTracks,
+                    isGridView = isGridView,
+                    currentPlayingId = currentPlayingId,
+                    selectedMediaItems = selectedMediaItems,
+                    onPlayAudio = { track -> onPlayAudio(track, sortedFolderTracks) },
+                    onShowOptions = onShowOptions,
+                    onDeleteAudio = onDeleteAudio,
+                    onToggleSelectItem = onToggleSelectItem,
+                    onStartSelection = onStartSelection,
+                    context = context
+                )
+            }
         }
     }
 }
@@ -1391,88 +1654,105 @@ private fun MusicCollectionSection(
     onPickFiles: () -> Unit,
     context: Context
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.weight(1f)
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-        }
-
-        IconButton(
-            onClick = onToggleView,
-            modifier = Modifier.size(38.dp)
-        ) {
-            Icon(
-                imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                contentDescription = "Toggle Grid/List",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
-            )
-        }
-    }
-
-    val sectionKeys = remember(items, keySelector) {
-        deduplicateLazyKeys(items, keySelector)
-    }
-    if (items.isEmpty()) {
-        EmptyStateView(
-            title = emptyTitle,
-            subtitle = emptySubtitle,
-            onAction = onPickFiles
-        )
-    } else if (isGridView) {
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(2),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            itemsIndexed(
-                items = items,
-                key = { index, _ -> sectionKeys[index] },
-                contentType = { _, _ -> gridContentType }
-            ) { _, folder ->
-                MusicFolderGridItem(
-                    folder = folder,
-                    context = context,
-                    onClick = { onOpenItem(folder) }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface
                 )
             }
+
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 38.dp) {
+                IconButton(
+                    onClick = onToggleView,
+                    modifier = Modifier.size(38.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                        contentDescription = "Toggle Grid/List",
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
         }
-    } else {
-        LazyColumn(
-            contentPadding = PaddingValues(top = 4.dp, bottom = 96.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            itemsIndexed(
-                items = items,
-                key = { index, _ -> sectionKeys[index] },
-                contentType = { _, _ -> listContentType }
-            ) { _, folder ->
-                MusicFolderListItem(
-                    folder = folder,
-                    context = context,
-                    onClick = { onOpenItem(folder) }
+
+        val sectionKeys = remember(items, keySelector) {
+            deduplicateLazyKeys(items, keySelector)
+        }
+        val isReducedMotion = LocalReducedMotion.current
+        val sectionFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val sectionFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        AnimatedContent(
+            targetState = Pair(items.isEmpty(), isGridView),
+            transitionSpec = {
+                if (isReducedMotion) reducedMotionFadeTransform()
+                else fadeIn(sectionFadeIn) togetherWith fadeOut(sectionFadeOut)
+            },
+            modifier = Modifier.weight(1f),
+            label = "MusicCollectionGridList"
+        ) { (isEmpty, gridMode) ->
+            if (isEmpty) {
+                EmptyStateView(
+                    title = emptyTitle,
+                    subtitle = emptySubtitle,
+                    onAction = onPickFiles
                 )
+            } else if (gridMode) {
+                LazyVerticalGrid(
+                    columns = GridCells.Fixed(2),
+                    contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(
+                        items = items,
+                        key = { index, _ -> sectionKeys[index] },
+                        contentType = { _, _ -> gridContentType }
+                    ) { _, folder ->
+                        MusicFolderGridItem(
+                            folder = folder,
+                            context = context,
+                            onClick = { onOpenItem(folder) }
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 16.dp),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    itemsIndexed(
+                        items = items,
+                        key = { index, _ -> sectionKeys[index] },
+                        contentType = { _, _ -> listContentType }
+                    ) { _, folder ->
+                        MusicFolderListItem(
+                            folder = folder,
+                            context = context,
+                            onClick = { onOpenItem(folder) }
+                        )
+                    }
+                }
             }
         }
     }
@@ -1513,105 +1793,143 @@ private fun MusicTracksSection(
         sortAudioTracks(baseList, sortOrder)
     }
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    Column(modifier = Modifier.fillMaxSize()) {
         Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.primary)
-                    .clickable {
-                        if (tracksToDisplay.isNotEmpty()) {
-                            onPlayAudio(tracksToDisplay.first(), tracksToDisplay)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                val playAllInteraction = remember { MutableInteractionSource() }
+                val playAllCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = playAllInteraction,
+                    defaultRadius = 18.dp,
+                    pressedRadius = 12.dp
+                )
+                Box(
+                    modifier = Modifier
+                        .expressivePressScale(playAllInteraction, pressedScale = 0.94f)
+                        .clip(RoundedCornerShape(playAllCorner))
+                        .background(MaterialTheme.colorScheme.primary)
+                        .clickable(
+                            interactionSource = playAllInteraction,
+                            indication = androidx.compose.material3.ripple()
+                        ) {
+                            if (tracksToDisplay.isNotEmpty()) {
+                                onPlayAudio(tracksToDisplay.first(), tracksToDisplay)
+                            }
                         }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.PlayArrow,
+                            contentDescription = "Play All",
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Play All",
+                            color = MaterialTheme.colorScheme.onPrimary,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
                     }
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = "Play All",
-                        tint = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Play All",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 12.sp
-                    )
+                }
+
+                val shuffleInteraction = remember { MutableInteractionSource() }
+                val shuffleCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = shuffleInteraction,
+                    defaultRadius = 18.dp,
+                    pressedRadius = 12.dp
+                )
+                Box(
+                    modifier = Modifier
+                        .expressivePressScale(shuffleInteraction, pressedScale = 0.94f)
+                        .clip(RoundedCornerShape(shuffleCorner))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(shuffleCorner))
+                        .clickable(
+                            interactionSource = shuffleInteraction,
+                            indication = androidx.compose.material3.ripple(),
+                            onClick = onShuffleAll
+                        )
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Shuffle,
+                            contentDescription = "Shuffle",
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Shuffle",
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(18.dp))
-                    .clickable(onClick = onShuffleAll)
-                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+            CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 38.dp) {
+                IconButton(
+                    onClick = onToggleView,
+                    modifier = Modifier.size(38.dp)
+                ) {
                     Icon(
-                        imageVector = Icons.Rounded.Shuffle,
-                        contentDescription = "Shuffle",
+                        imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                        contentDescription = "Toggle Grid/List",
                         tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(14.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Shuffle",
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp
+                        modifier = Modifier.size(22.dp)
                     )
                 }
             }
         }
 
-        IconButton(
-            onClick = onToggleView,
-            modifier = Modifier.size(38.dp)
-        ) {
-            Icon(
-                imageVector = if (isGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                contentDescription = "Toggle Grid/List",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp)
-            )
+        val isReducedMotion = LocalReducedMotion.current
+        val tracksFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val tracksFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        AnimatedContent(
+            targetState = tracksToDisplay.isEmpty(),
+            transitionSpec = {
+                if (isReducedMotion) reducedMotionFadeTransform()
+                else fadeIn(tracksFadeIn) togetherWith fadeOut(tracksFadeOut)
+            },
+            modifier = Modifier.weight(1f),
+            label = "MusicTracksEmptyState"
+        ) { isEmpty ->
+            if (isEmpty) {
+                EmptyStateView(
+                    title = "No tracks found",
+                    subtitle = "Grant permissions or pick audio files from custom folders/OTG drives.",
+                    onAction = onPickFiles
+                )
+            } else {
+                MusicTrackGridOrList(
+                    tracks = tracksToDisplay,
+                    isGridView = isGridView,
+                    currentPlayingId = currentPlayingId,
+                    selectedMediaItems = selectedMediaItems,
+                    onPlayAudio = { track -> onPlayAudio(track, tracksToDisplay) },
+                    onShowOptions = onShowOptions,
+                    onDeleteAudio = onDeleteAudio,
+                    onToggleSelectItem = onToggleSelectItem,
+                    onStartSelection = onStartSelection,
+                    context = context
+                )
+            }
         }
-    }
-
-    if (tracksToDisplay.isEmpty()) {
-        EmptyStateView(
-            title = "No tracks found",
-            subtitle = "Grant permissions or pick audio files from custom folders/OTG drives.",
-            onAction = onPickFiles
-        )
-    } else {
-        MusicTrackGridOrList(
-            tracks = tracksToDisplay,
-            isGridView = isGridView,
-            currentPlayingId = currentPlayingId,
-            selectedMediaItems = selectedMediaItems,
-            onPlayAudio = { track -> onPlayAudio(track, tracksToDisplay) },
-            onShowOptions = onShowOptions,
-            onDeleteAudio = onDeleteAudio,
-            onToggleSelectItem = onToggleSelectItem,
-            onStartSelection = onStartSelection,
-            context = context
-        )
     }
 }
 
@@ -1632,60 +1950,72 @@ private fun MusicTrackGridOrList(
     val trackKeys = remember(tracks) {
         deduplicateLazyKeys(tracks) { it.id }
     }
-    if (isGridView) {
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 160.dp),
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            itemsIndexed(
-                items = tracks,
-                key = { index, _ -> trackKeys[index] },
-                contentType = { _, _ -> "music_grid_card" }
-            ) { _, track ->
-                val isSelected = selectedMediaItems.contains(track)
-                MusicCardItem(
-                    item = track,
-                    isPlaying = currentPlayingId == track.id,
-                    isSelected = isSelected,
-                    isSelectionMode = isSelectionMode,
-                    context = context,
-                    onClick = {
-                        if (isSelectionMode) onToggleSelectItem(track) else onPlayAudio(track)
-                    },
-                    onShowOptions = { onShowOptions(track) },
-                    onDeleteClick = { onDeleteAudio(track) },
-                    onLongClick = { onStartSelection(track) }
-                )
+    val isReducedMotion = LocalReducedMotion.current
+    val viewFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val viewFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    AnimatedContent(
+        targetState = isGridView,
+        transitionSpec = {
+            if (isReducedMotion) reducedMotionFadeTransform()
+            else fadeIn(viewFadeIn) togetherWith fadeOut(viewFadeOut)
+        },
+        label = "MusicTrackGridOrListView"
+    ) { gridMode ->
+        if (gridMode) {
+            LazyVerticalGrid(
+                columns = GridCells.Adaptive(minSize = 160.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(
+                    items = tracks,
+                    key = { index, _ -> trackKeys[index] },
+                    contentType = { _, _ -> "music_grid_card" }
+                ) { _, track ->
+                    val isSelected = selectedMediaItems.contains(track)
+                    MusicCardItem(
+                        item = track,
+                        isPlaying = currentPlayingId == track.id,
+                        isSelected = isSelected,
+                        isSelectionMode = isSelectionMode,
+                        context = context,
+                        onClick = {
+                            if (isSelectionMode) onToggleSelectItem(track) else onPlayAudio(track)
+                        },
+                        onShowOptions = { onShowOptions(track) },
+                        onDeleteClick = { onDeleteAudio(track) },
+                        onLongClick = { onStartSelection(track) }
+                    )
+                }
             }
-        }
-    } else {
-        LazyColumn(
-            contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxSize()
-        ) {
-            itemsIndexed(
-                items = tracks,
-                key = { index, _ -> trackKeys[index] },
-                contentType = { _, _ -> "music_list_card" }
-            ) { _, track ->
-                val isSelected = selectedMediaItems.contains(track)
-                MusicListItem(
-                    item = track,
-                    isPlaying = currentPlayingId == track.id,
-                    isSelected = isSelected,
-                    isSelectionMode = isSelectionMode,
-                    context = context,
-                    onClick = {
-                        if (isSelectionMode) onToggleSelectItem(track) else onPlayAudio(track)
-                    },
-                    onShowOptions = { onShowOptions(track) },
-                    onDeleteClick = { onDeleteAudio(track) },
-                    onLongClick = { onStartSelection(track) }
-                )
+        } else {
+            LazyColumn(
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                itemsIndexed(
+                    items = tracks,
+                    key = { index, _ -> trackKeys[index] },
+                    contentType = { _, _ -> "music_list_card" }
+                ) { _, track ->
+                    val isSelected = selectedMediaItems.contains(track)
+                    MusicListItem(
+                        item = track,
+                        isPlaying = currentPlayingId == track.id,
+                        isSelected = isSelected,
+                        isSelectionMode = isSelectionMode,
+                        context = context,
+                        onClick = {
+                            if (isSelectionMode) onToggleSelectItem(track) else onPlayAudio(track)
+                        },
+                        onShowOptions = { onShowOptions(track) },
+                        onDeleteClick = { onDeleteAudio(track) },
+                        onLongClick = { onStartSelection(track) }
+                    )
+                }
             }
         }
     }

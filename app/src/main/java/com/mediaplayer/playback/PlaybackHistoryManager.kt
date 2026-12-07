@@ -140,6 +140,10 @@ class PlaybackHistoryManager(context: Context) {
         return if (id != -1L) id else null
     }
 
+    fun clearLastPlayedMediaId() {
+        prefs.edit { remove("last_played_media_id") }
+    }
+
     @Suppress("unused")
     fun saveLastFolder(folderName: String?) {
         prefs.edit { putString("last_opened_folder", folderName) }

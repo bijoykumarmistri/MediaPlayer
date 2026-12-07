@@ -6,17 +6,57 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialExpressiveTheme
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.dynamicDarkColorScheme
-import androidx.compose.material3.dynamicLightColorScheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+
+private val PlayerFallbackDarkScheme = darkColorScheme(
+    primary = Color(0xFF9ECAFF),
+    onPrimary = Color(0xFF003258),
+    primaryContainer = Color(0xFF00497D),
+    onPrimaryContainer = Color(0xFFD1E4FF),
+    secondary = Color(0xFFBAC8DB),
+    onSecondary = Color(0xFF243140),
+    secondaryContainer = Color(0xFF3B4858),
+    onSecondaryContainer = Color(0xFFD6E4F7),
+    tertiary = Color(0xFFD6BEE5),
+    onTertiary = Color(0xFF3B2948),
+    tertiaryContainer = Color(0xFF524060),
+    onTertiaryContainer = Color(0xFFF2DAFF),
+    background = Color(0xFF101318),
+    onBackground = Color(0xFFE1E2E9),
+    surface = Color(0xFF101318),
+    onSurface = Color(0xFFE1E2E9),
+    surfaceVariant = Color(0xFF42474E),
+    onSurfaceVariant = Color(0xFFC3C7CF),
+    surfaceDim = Color(0xFF101318),
+    surfaceBright = Color(0xFF36393E),
+    surfaceContainerLowest = Color(0xFF0B0E12),
+    surfaceContainerLow = Color(0xFF191C20),
+    surfaceContainer = Color(0xFF1D2024),
+    surfaceContainerHigh = Color(0xFF272A2F),
+    surfaceContainerHighest = Color(0xFF32353A),
+    outline = Color(0xFF8D9199),
+    outlineVariant = Color(0xFF42474E),
+)
+
+private val PlayerExpressiveShapes = Shapes(
+    extraSmall = RoundedCornerShape(8.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(16.dp),
+    large = RoundedCornerShape(24.dp),
+    extraLarge = RoundedCornerShape(32.dp),
+)
 
 /**
  * Full-screen immersive host activity for [VideoPlayerScreen].
@@ -39,31 +79,37 @@ class PlayerActivity : ComponentActivity() {
             val context = LocalContext.current
             val pitchBlack = context.getSharedPreferences("app_settings_customization", MODE_PRIVATE)
                 .getBoolean("pref_pitch_black_theme", false)
-            val darkTheme = isSystemInDarkTheme() || pitchBlack
             val baseScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+                dynamicDarkColorScheme(context)
             } else {
-                if (darkTheme) darkColorScheme() else lightColorScheme()
+                PlayerFallbackDarkScheme
             }
             val colorScheme = if (pitchBlack) {
                 baseScheme.copy(
-                    background = Color.Black,
-                    surface = Color.Black,
-                    surfaceDim = Color.Black,
-                    surfaceBright = Color(0xFF141418),
-                    surfaceVariant = Color(0xFF121218),
-                    surfaceContainerLowest = Color.Black,
-                    surfaceContainerLow = Color(0xFF050507),
-                    surfaceContainer = Color(0xFF0A0A0D),
-                    surfaceContainerHigh = Color(0xFF121216),
-                    surfaceContainerHighest = Color(0xFF1A1A20),
-                    outlineVariant = Color(0xFF22222A)
+                    background = Color(0xFF000000),
+                    surface = Color(0xFF000000),
+                    surfaceDim = Color(0xFF000000),
+                    surfaceBright = Color(0xFF14151A),
+                    surfaceVariant = Color(0xFF121318),
+                    surfaceContainerLowest = Color(0xFF000000),
+                    surfaceContainerLow = Color(0xFF060709),
+                    surfaceContainer = Color(0xFF0B0C10),
+                    surfaceContainerHigh = Color(0xFF121318),
+                    surfaceContainerHighest = Color(0xFF1B1C22),
+                    outlineVariant = Color(0xFF242630)
                 )
             } else {
                 baseScheme
             }
-            MaterialTheme(colorScheme = colorScheme) {
-                VideoPlayerScreen(viewModel = playerViewModel)
+            val reducedMotion = rememberPlayerReducedMotion()
+            CompositionLocalProvider(LocalPlayerReducedMotion provides reducedMotion) {
+                MaterialExpressiveTheme(
+                    colorScheme = colorScheme,
+                    motionScheme = MotionScheme.standard(),
+                    shapes = PlayerExpressiveShapes
+                ) {
+                    VideoPlayerScreen(viewModel = playerViewModel)
+                }
             }
         }
     }

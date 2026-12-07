@@ -3,6 +3,7 @@ package com.mediaplayer.ui.components
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +35,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mediaplayer.distribution.DistributionPlatform
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 import com.mediaplayer.util.AppReleaseInfo
 import com.mediaplayer.util.AppUpdateManager
 
@@ -255,19 +260,27 @@ fun AppUpdateDialog(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val updateInteraction = remember { MutableInteractionSource() }
+                    val updateCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = updateInteraction,
+                        defaultRadius = 14.dp,
+                        pressedRadius = 20.dp
+                    )
                     Button(
                         onClick = {
                             DistributionPlatform.openUpdateDestination(context, releaseInfo)
                             onDismiss()
                         },
+                        interactionSource = updateInteraction,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(updateCorner),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(44.dp)
+                            .expressivePressScale(updateInteraction, pressedScale = 0.96f)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.CloudDownload,
@@ -330,9 +343,17 @@ fun AppUpdateDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.End
                 ) {
+                    val doneInteraction = remember { MutableInteractionSource() }
+                    val doneCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = doneInteraction,
+                        defaultRadius = 12.dp,
+                        pressedRadius = 18.dp
+                    )
                     Button(
                         onClick = onDismiss,
-                        shape = RoundedCornerShape(12.dp),
+                        interactionSource = doneInteraction,
+                        modifier = Modifier.expressivePressScale(doneInteraction, pressedScale = 0.95f),
+                        shape = RoundedCornerShape(doneCorner),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary

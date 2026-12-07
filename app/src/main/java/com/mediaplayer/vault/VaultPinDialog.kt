@@ -2,12 +2,17 @@ package com.mediaplayer.vault
 
 import android.widget.Toast
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -15,11 +20,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Backspace
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -41,6 +49,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -51,11 +60,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.reducedMotionFadeIn
+import com.mediaplayer.ui.theme.reducedMotionFadeOut
+import com.mediaplayer.ui.theme.reducedMotionFadeTransform
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -65,6 +83,7 @@ fun VaultPinDialog(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val isPinAlreadySet = remember { securityManager.isPinSet() }
 
     // 0: Unlock, 1: Setup PIN, 2: Confirm PIN, 3: Security Question Setup, 4: Forgot PIN Recovery, 5: Reset New PIN
@@ -84,16 +103,19 @@ fun VaultPinDialog(
         if (enteredPin.length < 4) {
             enteredPin += num
             pinError = false
+            haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
 
             if (enteredPin.length == 4) {
                 when (stage) {
                     0 -> {
                         // Unlocking existing vault
                         if (securityManager.verifyPin(enteredPin)) {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                             onSuccess()
                         } else {
                             pinError = true
                             enteredPin = ""
+                            haptic.performHapticFeedback(HapticFeedbackType.Reject)
                             Toast.makeText(context, "Incorrect PIN. Try again.", Toast.LENGTH_SHORT).show()
                         }
                     }
@@ -106,11 +128,13 @@ fun VaultPinDialog(
                     2 -> {
                         // Setup step 2: Verify confirmation matches
                         if (enteredPin == firstEnteredPin) {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                             enteredPin = ""
                             stage = 3 // Move to security question setup
                         } else {
                             pinError = true
                             enteredPin = ""
+                            haptic.performHapticFeedback(HapticFeedbackType.Reject)
                             Toast.makeText(context, "PINs did not match. Enter again.", Toast.LENGTH_SHORT).show()
                             stage = 1
                         }
@@ -128,6 +152,7 @@ fun VaultPinDialog(
 
     fun onBackspace() {
         if (enteredPin.isNotEmpty()) {
+            haptic.performHapticFeedback(HapticFeedbackType.KeyboardTap)
             enteredPin = enteredPin.dropLast(1)
             pinError = false
         }
@@ -200,9 +225,25 @@ fun VaultPinDialog(
             }
         },
         text = {
+            val isReducedMotion = LocalReducedMotion.current
+            val stageFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            val stageFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
             AnimatedContent(
                 targetState = stage,
-                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                transitionSpec = {
+                    if (isReducedMotion) {
+                        reducedMotionFadeTransform()
+                    } else {
+                        fadeIn(stageFadeIn) togetherWith fadeOut(stageFadeOut)
+                    }
+                },
+                modifier = (if (isReducedMotion) {
+                    Modifier
+                } else {
+                    Modifier.animateContentSize(MaterialTheme.motionScheme.defaultSpatialSpec())
+                })
+                    .imePadding()
+                    .verticalScroll(rememberScrollState()),
                 label = "PinStageAnimation"
             ) { currentStage ->
                 when (currentStage) {
@@ -273,6 +314,12 @@ fun VaultPinDialog(
                             )
                         )
 
+                        val saveInteraction = remember { MutableInteractionSource() }
+                        val saveCorner by rememberExpressivePressCornerRadius(
+                            interactionSource = saveInteraction,
+                            defaultRadius = 12.dp,
+                            pressedRadius = 18.dp
+                        )
                         Button(
                             onClick = {
                                 if (securityAnswerInput.trim().isNotEmpty()) {
@@ -282,19 +329,24 @@ fun VaultPinDialog(
                                         answer = securityAnswerInput.trim()
                                     )
                                     if (success) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                         Toast.makeText(context, "Privacy Vault configured successfully!", Toast.LENGTH_SHORT).show()
                                         onSuccess()
                                     }
                                 } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Reject)
                                     Toast.makeText(context, "Please enter an answer", Toast.LENGTH_SHORT).show()
                                 }
                             },
+                            interactionSource = saveInteraction,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(saveCorner),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .expressivePressScale(saveInteraction)
                         ) {
                             Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
@@ -334,7 +386,11 @@ fun VaultPinDialog(
                             )
                         )
 
-                        if (recoveryError) {
+                        AnimatedVisibility(
+                            visible = recoveryError,
+                            enter = if (isReducedMotion) reducedMotionFadeIn() else fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+                            exit = if (isReducedMotion) reducedMotionFadeOut() else fadeOut(MaterialTheme.motionScheme.fastEffectsSpec())
+                        ) {
                             Text(
                                 text = "Answer does not match. Try again.",
                                 color = MaterialTheme.colorScheme.error,
@@ -342,22 +398,33 @@ fun VaultPinDialog(
                             )
                         }
 
+                        val verifyInteraction = remember { MutableInteractionSource() }
+                        val verifyCorner by rememberExpressivePressCornerRadius(
+                            interactionSource = verifyInteraction,
+                            defaultRadius = 12.dp,
+                            pressedRadius = 18.dp
+                        )
                         Button(
                             onClick = {
                                 if (securityManager.verifySecurityAnswer(securityAnswerInput.trim())) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                     enteredPin = ""
                                     securityAnswerInput = ""
                                     stage = 5 // Go to enter new PIN
                                 } else {
+                                    haptic.performHapticFeedback(HapticFeedbackType.Reject)
                                     recoveryError = true
                                 }
                             },
+                            interactionSource = verifyInteraction,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
                             ),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
+                            shape = RoundedCornerShape(verifyCorner),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .expressivePressScale(verifyInteraction)
                         ) {
                             Text("Verify Answer", color = MaterialTheme.colorScheme.onPrimary, fontWeight = FontWeight.Bold)
                         }
@@ -383,26 +450,35 @@ fun VaultPinDialog(
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(16.dp),
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(vertical = 14.dp)
+                            modifier = Modifier
+                                .height(46.dp)
+                                .padding(vertical = 12.dp)
                         ) {
                             for (i in 0 until 4) {
                                 val filled = i < enteredPin.length
+                                val dotSize by animateDpAsState(
+                                    targetValue = if (filled) 18.dp else 14.dp,
+                                    animationSpec = if (isReducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
+                                    label = "pinDotSize_$i"
+                                )
+                                val dotFillColor by animateExpressiveColorAsState(
+                                    targetValue = if (pinError) MaterialTheme.colorScheme.error
+                                    else if (filled) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                    label = "pinDotFill_$i"
+                                )
+                                val dotBorderColor by animateExpressiveColorAsState(
+                                    targetValue = if (pinError) MaterialTheme.colorScheme.error
+                                    else if (filled) MaterialTheme.colorScheme.primary
+                                    else MaterialTheme.colorScheme.outline,
+                                    label = "pinDotBorder_$i"
+                                )
                                 Box(
                                     modifier = Modifier
-                                        .size(16.dp)
+                                        .size(dotSize)
                                         .clip(CircleShape)
-                                        .background(
-                                            if (pinError) MaterialTheme.colorScheme.error
-                                            else if (filled) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.surfaceContainerHighest
-                                        )
-                                        .border(
-                                            1.5.dp,
-                                            if (pinError) MaterialTheme.colorScheme.error
-                                            else if (filled) MaterialTheme.colorScheme.primary
-                                            else MaterialTheme.colorScheme.outline,
-                                            CircleShape
-                                        )
+                                        .background(dotFillColor)
+                                        .border(1.5.dp, dotBorderColor, CircleShape)
                                 )
                             }
                         }
@@ -427,11 +503,23 @@ fun VaultPinDialog(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     for (key in row) {
+                                        val keyInteraction = remember { MutableInteractionSource() }
+                                        val keyCorner by rememberExpressivePressCornerRadius(
+                                            interactionSource = keyInteraction,
+                                            defaultRadius = 12.dp,
+                                            pressedRadius = 20.dp,
+                                            enabled = key.isNotEmpty()
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .weight(1f)
                                                 .height(52.dp)
-                                                .clip(RoundedCornerShape(12.dp))
+                                                .expressivePressScale(
+                                                    interactionSource = keyInteraction,
+                                                    enabled = key.isNotEmpty(),
+                                                    pressedScale = 0.90f
+                                                )
+                                                .clip(RoundedCornerShape(keyCorner))
                                                 .background(
                                                     if (key.isEmpty()) Color.Transparent
                                                     else MaterialTheme.colorScheme.surfaceContainerHighest
@@ -439,9 +527,13 @@ fun VaultPinDialog(
                                                 .border(
                                                     1.dp,
                                                     if (key.isEmpty()) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
-                                                    RoundedCornerShape(12.dp)
+                                                    RoundedCornerShape(keyCorner)
                                                 )
-                                                .clickable(enabled = key.isNotEmpty()) {
+                                                .clickable(
+                                                    interactionSource = keyInteraction,
+                                                    indication = if (key.isNotEmpty()) ripple() else null,
+                                                    enabled = key.isNotEmpty()
+                                                ) {
                                                     if (key == "DEL") onBackspace()
                                                     else onNumberClick(key)
                                                 },

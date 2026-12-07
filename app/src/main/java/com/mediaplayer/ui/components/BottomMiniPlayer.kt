@@ -10,6 +10,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,6 +56,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.mediaplayer.playback.MediaPlayerManager
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.reducedMotionFadeTransform
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 import com.mediaplayer.ui.video.formatTimeMs
 
 @Composable
@@ -86,13 +91,26 @@ fun BottomMiniPlayer(
         }
     }
 
+    val isReducedMotion = LocalReducedMotion.current
+    val cardInteractionSource = remember { MutableInteractionSource() }
+    val animatedCornerRadius by rememberExpressivePressCornerRadius(
+        interactionSource = cardInteractionSource,
+        defaultRadius = 24.dp,
+        pressedRadius = 18.dp,
+    )
+
     Surface(
         onClick = onExpand,
+        interactionSource = cardInteractionSource,
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        shape = RoundedCornerShape(24.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
+            .padding(horizontal = 14.dp, vertical = 4.dp)
+            .expressivePressScale(
+                interactionSource = cardInteractionSource,
+                pressedScale = 0.98f,
+            ),
+        shape = RoundedCornerShape(animatedCornerRadius),
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
         border = androidx.compose.foundation.BorderStroke(
             1.dp,
             androidx.compose.ui.graphics.Brush.horizontalGradient(
@@ -103,7 +121,7 @@ fun BottomMiniPlayer(
                 )
             )
         ),
-        shadowElevation = 16.dp
+        shadowElevation = 6.dp
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             MiniPlayerProgressBar(
@@ -114,13 +132,13 @@ fun BottomMiniPlayer(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Album Art / Video Thumbnail with animated ripple
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(44.dp)
                         .clip(RoundedCornerShape(12.dp)),
                     contentAlignment = Alignment.Center
                 ) {
@@ -150,8 +168,18 @@ fun BottomMiniPlayer(
                     // Playing indicator overlay
                     this@Row.AnimatedVisibility(
                         visible = isPlaying,
-                        enter = fadeIn(),
-                        exit = fadeOut(),
+                        enter = if (isReducedMotion) {
+                            fadeIn(tween(120))
+                        } else {
+                            fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                                scaleIn(initialScale = 0.5f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+                        },
+                        exit = if (isReducedMotion) {
+                            fadeOut(tween(100))
+                        } else {
+                            fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                                scaleOut(targetScale = 0.5f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+                        },
                         modifier = Modifier.align(Alignment.BottomEnd)
                     ) {
                         Box(
@@ -170,23 +198,27 @@ fun BottomMiniPlayer(
                                 .align(Alignment.TopStart)
                                 .padding(2.dp)
                                 .clip(RoundedCornerShape(4.dp))
-                                .background(Color(0xCC000000))
+                                .background(MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.92f))
                                 .padding(horizontal = 3.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = "VIDEO",
                                 fontSize = 7.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.width(12.dp))
+                Spacer(modifier = Modifier.width(10.dp))
 
                 // Title & Subtitle Column
-                Column(modifier = Modifier.weight(1f).clipToBounds()) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clipToBounds()
+                ) {
                     Text(
                         text = item.title.ifEmpty { if (isVideo) "Video" else "Unknown Track" },
                         style = MaterialTheme.typography.titleSmall,
@@ -205,7 +237,7 @@ fun BottomMiniPlayer(
 
                 Spacer(modifier = Modifier.width(4.dp))
 
-                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 34.dp) {
+                CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 36.dp) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -215,7 +247,7 @@ fun BottomMiniPlayer(
                             onClick = {
                                 if (isVideo) playerManager.playPreviousVideo() else playerManager.skipPrevious()
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipPrevious,
@@ -226,18 +258,36 @@ fun BottomMiniPlayer(
                         }
 
                         // Play / Pause
+                        val playPauseInteractionSource = remember { MutableInteractionSource() }
                         IconButton(
                             onClick = { playerManager.playPause() },
+                            interactionSource = playPauseInteractionSource,
                             modifier = Modifier
                                 .size(38.dp)
+                                .expressivePressScale(
+                                    interactionSource = playPauseInteractionSource,
+                                    pressedScale = 0.90f,
+                                )
                                 .clip(CircleShape)
                                 .background(accentColor)
                         ) {
+                            val fastEffectsIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                            val fastEffectsOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+                            val fastSpatialIn = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+                            val fastSpatialOut = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
                             AnimatedContent(
                                 targetState = isPlaying,
                                 transitionSpec = {
-                                    (fadeIn(animationSpec = tween(140)) + scaleIn(initialScale = 0.7f, animationSpec = tween(140)))
-                                        .togetherWith(fadeOut(animationSpec = tween(140)) + scaleOut(targetScale = 0.7f, animationSpec = tween(140)))
+                                    if (isReducedMotion) {
+                                        reducedMotionFadeTransform()
+                                    } else {
+                                        (fadeIn(animationSpec = fastEffectsIn) +
+                                            scaleIn(initialScale = 0.72f, animationSpec = fastSpatialIn))
+                                            .togetherWith(
+                                                fadeOut(animationSpec = fastEffectsOut) +
+                                                    scaleOut(targetScale = 0.72f, animationSpec = fastSpatialOut)
+                                            )
+                                    }
                                 },
                                 label = "miniPlayerPlayPauseAnimation"
                             ) { playing ->
@@ -255,7 +305,7 @@ fun BottomMiniPlayer(
                             onClick = {
                                 if (isVideo) playerManager.playNextVideo() else playerManager.skipNext()
                             },
-                            modifier = Modifier.size(34.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.SkipNext,
@@ -270,7 +320,7 @@ fun BottomMiniPlayer(
                             onClick = {
                                 if (isVideo) playerManager.stopVideo() else playerManager.stop()
                             },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Close,

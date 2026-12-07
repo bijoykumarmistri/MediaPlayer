@@ -14,7 +14,7 @@ if (hasKeystore) {
 }
 
 base {
-    archivesName.set("BKMPlayer-v1.13")
+    archivesName.set("BKMPlayer-v1.14")
 }
 
 android {
@@ -25,8 +25,8 @@ android {
         applicationId = "com.bkm.player"
         minSdk = 26
         targetSdk = 36
-        versionCode = 14
-        versionName = "1.13"
+        versionCode = 15
+        versionName = "1.14"
 
         ndk {
             abiFilters.add("arm64-v8a")
@@ -91,6 +91,8 @@ dependencies {
     implementation(project(":player"))
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.activity.compose)
+    implementation(libs.androidx.navigationevent)
+    implementation(libs.androidx.navigationevent.compose)
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui)

@@ -4,13 +4,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.luminance
 
 // ============================================================================
-// Material You 3 Dynamic Palette Accessors
-// These properties dynamically adapt to the active Material 3 ColorScheme,
-// seamlessly reflecting system wallpaper colors on Android 12+ (API 31+)
-// and reacting to system dark / light theme changes throughout the entire app.
+// Material 3 Expressive Dynamic Palette Accessors
+// Dynamically resolve to the active MaterialTheme.colorScheme roles.
 // ============================================================================
 
 val AudiophileCyan: Color
@@ -46,7 +43,7 @@ val AudiophilePink: Color
 val OledBlack: Color
     @Composable
     @ReadOnlyComposable
-    get() = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) Color(0xFF000000) else MaterialTheme.colorScheme.background
+    get() = MaterialTheme.colorScheme.surfaceContainerLowest
 
 val OledSurface: Color
     @Composable
@@ -69,63 +66,95 @@ val OledBorder: Color
     get() = MaterialTheme.colorScheme.outlineVariant
 
 // ============================================================================
-// M3 Fallback Palettes (used on Android < 12 or when dynamic color is unavailable)
-// Designed in accordance with official Material Design 3 tonal palettes.
+// Brand Fallback Palettes (Android < 12 or when Dynamic Color is unavailable)
 // ============================================================================
 
-// M3 Fallback Dark Colors
-val DarkPrimary = Color(0xFF90CAF9)
-val DarkOnPrimary = Color(0xFF003258)
-val DarkPrimaryContainer = Color(0xFF004881)
-val DarkOnPrimaryContainer = Color(0xFFD1E4FF)
+// Dark Tonal Palette
+val BrandDarkPrimary = Color(0xFF9ECAFF)
+val BrandDarkOnPrimary = Color(0xFF003258)
+val BrandDarkPrimaryContainer = Color(0xFF00497D)
+val BrandDarkOnPrimaryContainer = Color(0xFFD1E4FF)
 
-val DarkSecondary = Color(0xFFBBC7DB)
-val DarkOnSecondary = Color(0xFF253140)
-val DarkSecondaryContainer = Color(0xFF3B4858)
-val DarkOnSecondaryContainer = Color(0xFFD7E3F7)
+val BrandDarkSecondary = Color(0xFFBAC8DB)
+val BrandDarkOnSecondary = Color(0xFF243140)
+val BrandDarkSecondaryContainer = Color(0xFF3B4858)
+val BrandDarkOnSecondaryContainer = Color(0xFFD6E4F7)
 
-val DarkTertiary = Color(0xFFD6BEE4)
-val DarkOnTertiary = Color(0xFF3B2948)
-val DarkTertiaryContainer = Color(0xFF523F5F)
-val DarkOnTertiaryContainer = Color(0xFFF2DAFF)
+val BrandDarkTertiary = Color(0xFFD6BEE5)
+val BrandDarkOnTertiary = Color(0xFF3B2948)
+val BrandDarkTertiaryContainer = Color(0xFF524060)
+val BrandDarkOnTertiaryContainer = Color(0xFFF2DAFF)
 
-val DarkBackground = Color(0xFF111318)
-val DarkOnBackground = Color(0xFFE2E2E9)
-val DarkSurface = Color(0xFF111318)
-val DarkOnSurface = Color(0xFFE2E2E9)
-val DarkSurfaceVariant = Color(0xFF44474F)
-val DarkOnSurfaceVariant = Color(0xFFC4C6D0)
-val DarkOutline = Color(0xFF8E9099)
-val DarkOutlineVariant = Color(0xFF44474F)
+val BrandDarkError = Color(0xFFFFB4AB)
+val BrandDarkOnError = Color(0xFF690005)
+val BrandDarkErrorContainer = Color(0xFF93000A)
+val BrandDarkOnErrorContainer = Color(0xFFFFDAD6)
 
-// M3 Fallback Light Colors
-val LightPrimary = Color(0xFF0061A4)
-val LightOnPrimary = Color(0xFFFFFFFF)
-val LightPrimaryContainer = Color(0xFFD1E4FF)
-val LightOnPrimaryContainer = Color(0xFF001D36)
+val BrandDarkBackground = Color(0xFF101318)
+val BrandDarkOnBackground = Color(0xFFE1E2E9)
+val BrandDarkSurface = Color(0xFF101318)
+val BrandDarkOnSurface = Color(0xFFE1E2E9)
+val BrandDarkSurfaceVariant = Color(0xFF42474E)
+val BrandDarkOnSurfaceVariant = Color(0xFFC3C7CF)
+val BrandDarkSurfaceDim = Color(0xFF101318)
+val BrandDarkSurfaceBright = Color(0xFF36393E)
+val BrandDarkSurfaceContainerLowest = Color(0xFF0B0E12)
+val BrandDarkSurfaceContainerLow = Color(0xFF191C20)
+val BrandDarkSurfaceContainer = Color(0xFF1D2024)
+val BrandDarkSurfaceContainerHigh = Color(0xFF272A2F)
+val BrandDarkSurfaceContainerHighest = Color(0xFF32353A)
+val BrandDarkOutline = Color(0xFF8D9199)
+val BrandDarkOutlineVariant = Color(0xFF42474E)
+val BrandDarkInverseSurface = Color(0xFFE1E2E9)
+val BrandDarkInverseOnSurface = Color(0xFF2E3135)
+val BrandDarkInversePrimary = Color(0xFF0061A4)
 
-val LightSecondary = Color(0xFF535F70)
-val LightOnSecondary = Color(0xFFFFFFFF)
-val LightSecondaryContainer = Color(0xFFD7E3F7)
-val LightOnSecondaryContainer = Color(0xFF101C2B)
+// Light Tonal Palette
+val BrandLightPrimary = Color(0xFF0061A4)
+val BrandLightOnPrimary = Color(0xFFFFFFFF)
+val BrandLightPrimaryContainer = Color(0xFFD1E4FF)
+val BrandLightOnPrimaryContainer = Color(0xFF001D36)
 
-val LightTertiary = Color(0xFF6B5778)
-val LightOnTertiary = Color(0xFFFFFFFF)
-val LightTertiaryContainer = Color(0xFFF2DAFF)
-val LightOnTertiaryContainer = Color(0xFF251431)
+val BrandLightSecondary = Color(0xFF535F70)
+val BrandLightOnSecondary = Color(0xFFFFFFFF)
+val BrandLightSecondaryContainer = Color(0xFFD6E4F7)
+val BrandLightOnSecondaryContainer = Color(0xFF101C2B)
 
-val LightBackground = Color(0xFFFDF8FD)
-val LightOnBackground = Color(0xFF1A1C1E)
-val LightSurface = Color(0xFFFDF8FD)
-val LightOnSurface = Color(0xFF1A1C1E)
-val LightSurfaceVariant = Color(0xFFDFE2EB)
-val LightOnSurfaceVariant = Color(0xFF43474E)
-val LightOutline = Color(0xFF73777F)
-val LightOutlineVariant = Color(0xFFC3C7D0)
+val BrandLightTertiary = Color(0xFF6B5778)
+val BrandLightOnTertiary = Color(0xFFFFFFFF)
+val BrandLightTertiaryContainer = Color(0xFFF2DAFF)
+val BrandLightOnTertiaryContainer = Color(0xFF251432)
 
-// Static OLED Palette values for fallback configurations
-val StaticOledBlack = Color(0xFF000000)
-val StaticOledSurface = Color(0xFF0D0E12)
-val StaticOledSurfaceVariant = Color(0xFF161820)
-val StaticOledSurfaceContainer = Color(0xFF1E202B)
-val StaticOledBorder = Color(0xFF2B2E3D)
+val BrandLightError = Color(0xFFBA1A1A)
+val BrandLightOnError = Color(0xFFFFFFFF)
+val BrandLightErrorContainer = Color(0xFFFFDAD6)
+val BrandLightOnErrorContainer = Color(0xFF410002)
+
+val BrandLightBackground = Color(0xFFF8F9FF)
+val BrandLightOnBackground = Color(0xFF191C20)
+val BrandLightSurface = Color(0xFFF8F9FF)
+val BrandLightOnSurface = Color(0xFF191C20)
+val BrandLightSurfaceVariant = Color(0xFFDFE2EB)
+val BrandLightOnSurfaceVariant = Color(0xFF42474E)
+val BrandLightSurfaceDim = Color(0xFFD8DAE0)
+val BrandLightSurfaceBright = Color(0xFFF8F9FF)
+val BrandLightSurfaceContainerLowest = Color(0xFFFFFFFF)
+val BrandLightSurfaceContainerLow = Color(0xFFF2F3FA)
+val BrandLightSurfaceContainer = Color(0xFFECEEF4)
+val BrandLightSurfaceContainerHigh = Color(0xFFE6E8EE)
+val BrandLightSurfaceContainerHighest = Color(0xFFE1E2E9)
+val BrandLightOutline = Color(0xFF73777F)
+val BrandLightOutlineVariant = Color(0xFFC3C7CF)
+val BrandLightInverseSurface = Color(0xFF2E3135)
+val BrandLightInverseOnSurface = Color(0xFFEFF0F7)
+val BrandLightInversePrimary = Color(0xFF9ECAFF)
+
+// Pitch-Black OLED Surface Container Tokens
+val OledTokenPureBlack = Color(0xFF000000)
+val OledTokenSurfaceBright = Color(0xFF14151A)
+val OledTokenSurfaceVariant = Color(0xFF121318)
+val OledTokenSurfaceContainerLow = Color(0xFF060709)
+val OledTokenSurfaceContainer = Color(0xFF0B0C10)
+val OledTokenSurfaceContainerHigh = Color(0xFF121318)
+val OledTokenSurfaceContainerHighest = Color(0xFF1B1C22)
+val OledTokenOutlineVariant = Color(0xFF242630)

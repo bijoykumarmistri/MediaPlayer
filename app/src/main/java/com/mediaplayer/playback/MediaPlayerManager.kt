@@ -126,6 +126,7 @@ class MediaPlayerManager(
     val isPlayerExpanded: StateFlow<Boolean> = _isPlayerExpanded.asStateFlow()
 
     val historyManager = PlaybackHistoryManager(appContext)
+    private val settingsManager by lazy { com.mediaplayer.util.AppSettingsManager(appContext) }
 
     private val _playbackPositions = MutableStateFlow<Map<Long, Long>>(emptyMap())
     val playbackPositions: StateFlow<Map<Long, Long>> = _playbackPositions.asStateFlow()
@@ -595,7 +596,7 @@ class MediaPlayerManager(
 
             // Defer service start slightly so first video frame renders smoothly without cold ExoPlayer/MediaSession stall
             videoServiceStartJob?.cancel()
-            if (com.mediaplayer.util.AppSettingsManager(appContext).backgroundPlayback) {
+            if (settingsManager.backgroundPlayback) {
                 videoServiceStartJob = scope.launch {
                     delay(350.milliseconds)
                     if (_currentMediaItem.value?.isVideo == true && _isVideoPlaying.value) {
@@ -757,6 +758,7 @@ class MediaPlayerManager(
             videoStartPositionOverride = null
             releaseWakeLock()
             onStopVideo?.invoke() ?: onPauseVideo?.invoke()
+            historyManager.clearLastPlayedMediaId()
             _currentMediaItem.value = null
             _isPlaying.value = false
             _isVideoPlaying.value = false
@@ -878,6 +880,7 @@ class MediaPlayerManager(
             p.stop()
             p.clearMediaItems()
         }
+        historyManager.clearLastPlayedMediaId()
         _playbackError.value = null
         _currentMediaItem.value = null
         _audioStreamInfo.value = null

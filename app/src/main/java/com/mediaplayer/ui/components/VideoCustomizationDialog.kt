@@ -1,8 +1,11 @@
 package com.mediaplayer.ui.components
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -17,12 +20,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 import com.mediaplayer.util.AppSettingsManager
 
 @Composable
@@ -45,6 +54,7 @@ fun VideoCustomizationDialog(
 
     var hideShortVideos by remember { mutableStateOf(settingsManager.hideShortVideos) }
     var highRefreshRate by remember { mutableStateOf(settingsManager.highRefreshRateEnabled) }
+    var themeMode by remember { mutableStateOf(settingsManager.themeMode) }
     var pitchBlackTheme by remember { mutableStateOf(settingsManager.pitchBlackTheme) }
     var autoRotateVideo by remember { mutableStateOf(settingsManager.autoRotateVideo) }
     var autoPlayNextVideo by remember { mutableStateOf(settingsManager.autoPlayNextVideo) }
@@ -54,71 +64,102 @@ fun VideoCustomizationDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .fillMaxHeight(0.88f)
-                .clip(RoundedCornerShape(26.dp))
-                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(26.dp)),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 6.dp
+        MaterialExpressiveTheme(
+            colorScheme = MaterialTheme.colorScheme,
+            motionScheme = MotionScheme.standard(),
+            shapes = MaterialTheme.shapes,
+            typography = MaterialTheme.typography
         ) {
-            Column(
+            Surface(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .safeDrawingPadding()
+                    .fillMaxWidth(0.92f)
+                    .fillMaxHeight(0.88f)
+                    .clip(RoundedCornerShape(26.dp))
+                    .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(26.dp)),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
             ) {
-                // Header: Minimalist & Clean
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(34.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close",
-                            tint = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(14.dp))
-
-                // Settings List
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
                 ) {
-                    // SECTION 0: APPEARANCE
-                    SettingsGroup(title = "APPEARANCE") {
-                        SettingsSwitchRow(
-                            title = "Pitch Black Theme",
-                            subtitle = "Pure #000000 OLED black across the entire app",
-                            checked = pitchBlackTheme,
-                            onCheckedChange = {
-                                pitchBlackTheme = it
-                                settingsManager.pitchBlackTheme = it
-                                onSettingsChanged()
-                            }
+                    // Header: Minimalist & Clean
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Settings",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close",
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    // Settings List
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // SECTION 0: APPEARANCE
+                        SettingsGroup(title = "APPEARANCE") {
+                            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                                Text(
+                                    text = "Theme Mode",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Spacer(modifier = Modifier.height(8.dp))
+                                SegmentedBar(
+                                    items = listOf("System", "Light", "Dark"),
+                                    selectedItem = when (themeMode.uppercase()) {
+                                        "LIGHT" -> "Light"
+                                        "DARK" -> "Dark"
+                                        else -> "System"
+                                    },
+                                ) { label ->
+                                    val pref = label.uppercase()
+                                    themeMode = pref
+                                    settingsManager.themeMode = pref
+                                    onSettingsChanged()
+                                }
+                            }
+
+                            GroupDivider()
+
+                            SettingsSwitchRow(
+                                title = "Pitch Black Theme",
+                                subtitle = "Pure OLED black surfaces in dark mode",
+                                checked = pitchBlackTheme,
+                                onCheckedChange = {
+                                    pitchBlackTheme = it
+                                    settingsManager.pitchBlackTheme = it
+                                    onSettingsChanged()
+                                }
+                            )
+                        }
 
                     // SECTION 1: PLAYBACK
                     SettingsGroup(title = "PLAYBACK") {
@@ -350,35 +391,49 @@ fun VideoCustomizationDialog(
                                     val selected = subtitleColor.equals(hex, ignoreCase = true)
                                     val isWhiteColor = hex.equals("#FFFFFF", ignoreCase = true)
 
-                                    val chipBg = when {
-                                        selected && isWhiteColor && !isDark -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
-                                        selected -> color.copy(alpha = if (isDark) 0.18f else 0.22f)
-                                        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-                                    }
+                                    val chipBg by animateExpressiveColorAsState(
+                                        targetValue = when {
+                                            selected && isWhiteColor && !isDark -> MaterialTheme.colorScheme.primary.copy(alpha = 0.14f)
+                                            selected -> color.copy(alpha = if (isDark) 0.18f else 0.22f)
+                                            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+                                        },
+                                        label = "subtitleChipBg"
+                                    )
 
-                                    val chipBorder = when {
-                                        selected && isWhiteColor && !isDark -> MaterialTheme.colorScheme.primary
-                                        selected -> color
-                                        else -> MaterialTheme.colorScheme.outlineVariant
-                                    }
+                                    val chipBorder by animateExpressiveColorAsState(
+                                        targetValue = when {
+                                            selected && isWhiteColor && !isDark -> MaterialTheme.colorScheme.primary
+                                            selected -> color
+                                            else -> MaterialTheme.colorScheme.outlineVariant
+                                        },
+                                        label = "subtitleChipBorder"
+                                    )
 
-                                    val chipTextColor = when {
-                                        selected && isDark -> color
-                                        selected && !isDark -> MaterialTheme.colorScheme.onSurface
-                                        else -> MaterialTheme.colorScheme.onSurface
+                                    val chipTextColor = MaterialTheme.colorScheme.let { scheme ->
+                                        if (selected && isDark) color else scheme.onSurface
                                     }
+                                    val chipInteraction = remember { MutableInteractionSource() }
+                                    val chipCorner by rememberExpressivePressCornerRadius(
+                                        interactionSource = chipInteraction,
+                                        defaultRadius = 10.dp,
+                                        pressedRadius = 15.dp
+                                    )
 
                                     Box(
                                         modifier = Modifier
                                             .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .expressivePressScale(chipInteraction, pressedScale = 0.94f)
+                                            .clip(RoundedCornerShape(chipCorner))
                                             .background(chipBg)
                                             .border(
                                                 1.dp,
                                                 chipBorder,
-                                                RoundedCornerShape(10.dp)
+                                                RoundedCornerShape(chipCorner)
                                             )
-                                            .clickable {
+                                            .clickable(
+                                                interactionSource = chipInteraction,
+                                                indication = ripple()
+                                            ) {
                                                 subtitleColor = hex
                                                 settingsManager.subtitleColorHex = hex
                                                 onSettingsChanged()
@@ -395,7 +450,7 @@ fun VideoCustomizationDialog(
                                                     .border(
                                                         1.dp,
                                                         if (isWhiteColor && !isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.8f)
-                                                        else if (isWhiteColor) Color(0x66FFFFFF)
+                                                        else if (isWhiteColor) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
                                                         else Color.Transparent,
                                                         CircleShape
                                                     )
@@ -414,12 +469,12 @@ fun VideoCustomizationDialog(
 
                             Spacer(modifier = Modifier.height(10.dp))
 
-                            // Compact Subtitle Preview (Intentional cinema dark background for video subtitle preview)
+                            // Compact Subtitle Preview (Intentional cinema scrim background for video subtitle preview)
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF0A0C12))
+                                    .background(MaterialTheme.colorScheme.scrim)
                                     .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(10.dp))
                                     .padding(vertical = 10.dp, horizontal = 14.dp),
                                 contentAlignment = Alignment.Center
@@ -470,6 +525,7 @@ fun VideoCustomizationDialog(
                 }
             }
         }
+        }
     }
 }
 
@@ -515,10 +571,17 @@ private fun SettingsSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    val performToggle: (Boolean) -> Unit = { newValue ->
+        haptic.performHapticFeedback(
+            if (newValue) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff
+        )
+        onCheckedChange(newValue)
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable { performToggle(!checked) }
             .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
@@ -540,7 +603,7 @@ private fun SettingsSwitchRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = performToggle,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                 checkedTrackColor = MaterialTheme.colorScheme.primary,
@@ -557,6 +620,9 @@ private fun SegmentedBar(
     selectedItem: String,
     onSelect: (String) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    val isReducedMotion = LocalReducedMotion.current
+    val colorSpec = if (isReducedMotion) snap() else MaterialTheme.motionScheme.fastEffectsSpec<Color>()
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -568,17 +634,38 @@ private fun SegmentedBar(
     ) {
         items.forEach { item ->
             val isSelected = item.equals(selectedItem, ignoreCase = true)
+            val interactionSource = remember { MutableInteractionSource() }
+            val bgColor by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+                animationSpec = colorSpec,
+                label = "segmentBg"
+            )
+            val borderColor by animateColorAsState(
+                targetValue = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                animationSpec = colorSpec,
+                label = "segmentBorder"
+            )
             Box(
                 modifier = Modifier
                     .weight(1f)
+                    .expressivePressScale(interactionSource = interactionSource, pressedScale = 0.96f)
                     .clip(RoundedCornerShape(8.dp))
-                    .background(if (isSelected) MaterialTheme.colorScheme.primaryContainer else Color.Transparent)
+                    .background(bgColor)
                     .border(
                         1.dp,
-                        if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent,
+                        borderColor,
                         RoundedCornerShape(8.dp)
                     )
-                    .clickable { onSelect(item) }
+                    .clickable(
+                        interactionSource = interactionSource,
+                        indication = ripple(),
+                        onClick = {
+                            if (!isSelected) {
+                                haptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                            }
+                            onSelect(item)
+                        }
+                    )
                     .padding(vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {

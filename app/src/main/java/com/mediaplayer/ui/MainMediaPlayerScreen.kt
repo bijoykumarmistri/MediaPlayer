@@ -5,103 +5,108 @@ import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
-import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ViewList
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.MusicNote
+import androidx.compose.material.icons.outlined.SpaceDashboard
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.Folder
-import androidx.compose.material.icons.rounded.FolderOpen
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.MusicNote
-import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.SpaceDashboard
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialExpressiveTheme
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.MotionScheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
 import androidx.compose.material3.NavigationRailItemDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -111,20 +116,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventDispatcherOwner
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.mediaplayer.data.MediaItemModel
 import com.mediaplayer.data.MediaLibraryRepository
 import com.mediaplayer.distribution.DistributionPlatform
@@ -143,22 +153,31 @@ import com.mediaplayer.ui.components.formatFolderDuration
 import com.mediaplayer.ui.components.shareMediaFiles
 import com.mediaplayer.ui.music.MusicNowPlayingScreen
 import com.mediaplayer.ui.music.MusicTabScreen
+import com.mediaplayer.ui.theme.AppThemeMode
+import com.mediaplayer.ui.theme.LocalReducedMotion
 import com.mediaplayer.ui.theme.MediaPlayerTheme
+import com.mediaplayer.ui.theme.PredictiveBackMotion
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.reducedMotionFadeIn
+import com.mediaplayer.ui.theme.reducedMotionFadeOut
+import com.mediaplayer.ui.theme.reducedMotionFadeTransform
+import com.mediaplayer.ui.theme.rememberPredictiveBackMaxShiftDp
+import com.mediaplayer.ui.theme.rememberPredictiveBackMotion
 import com.mediaplayer.ui.video.VideoPlayerView
 import com.mediaplayer.ui.video.VideosTabScreen
 import com.mediaplayer.util.AppReleaseInfo
 import com.mediaplayer.util.AppSettingsManager
-import com.mediaplayer.util.AppUpdateManager
 import com.mediaplayer.vault.PrivacyVaultScreen
 import com.mediaplayer.vault.VaultPinDialog
 import com.mediaplayer.vault.VaultRepository
 import com.mediaplayer.vault.VaultSecurityManager
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.bkm.player.mpv.PlayerViewModel
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
 
 @Composable
@@ -293,6 +312,8 @@ fun MainMediaPlayerScreen(
     var isSearchActive by remember { mutableStateOf(false) }
 
     val pitchBlackEnabled by AppSettingsManager.pitchBlackThemeFlow(context).collectAsState()
+    val themeModePref by AppSettingsManager.themeModeFlow(context).collectAsState()
+    val themeMode = AppThemeMode.fromPreference(themeModePref)
     var showVideoSettingsDialog by remember { mutableStateOf(false) }
     var settingsVersion by remember { mutableIntStateOf(0) }
 
@@ -541,22 +562,28 @@ fun MainMediaPlayerScreen(
         }
     }
 
-    // Predictive back progress state
-    var predictiveBackProgress by remember { mutableFloatStateOf(0f) }
+    // Hoisted navigation event states (one dedicated state per NavigationBackHandler)
+    val searchBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    val selectionBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    val vaultBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    val playerBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
 
-    // Back handling for Privacy Vault screen
-    BackHandler(enabled = showVaultScreen && !isExpanded) {
-        showVaultScreen = false
-        scope.launch {
-            videoList = repository.getVideoList()
-            audioList = repository.getAudioList()
-        }
-    }
-
-    // Back handling for multi-selection mode
-    BackHandler(enabled = selectedMediaItems.isNotEmpty()) {
-        selectedMediaItems = emptySet()
-    }
+    val searchBackMotion = rememberPredictiveBackMotion(
+        state = searchBackState,
+        isActive = isSearchActive && selectedMediaItems.isEmpty() && !isExpanded && !showVaultScreen
+    )
+    val selectionBackMotion = rememberPredictiveBackMotion(
+        state = selectionBackState,
+        isActive = selectedMediaItems.isNotEmpty() && !isExpanded && !showVaultScreen
+    )
+    val vaultBackMotion = rememberPredictiveBackMotion(
+        state = vaultBackState,
+        isActive = showVaultScreen && !isExpanded
+    )
+    val playerBackMotion = rememberPredictiveBackMotion(
+        state = playerBackState,
+        isActive = isExpanded && !inPip && currentItem?.isVideo != true
+    )
 
     // Permission state
     var hasPermission by remember {
@@ -695,32 +722,8 @@ fun MainMediaPlayerScreen(
         reloadMedia()
     }
 
-    // Predictive Back Gesture Animation Handler
-    PredictiveBackHandler(enabled = isExpanded && !inPip) { progressFlow ->
-        try {
-            progressFlow.collect { backEvent ->
-                predictiveBackProgress = backEvent.progress
-            }
-            if (currentItem?.isVideo == true && !settingsManager.backgroundPlayback) {
-                playerManager.stopVideo()
-            } else {
-                playerManager.setPlayerExpanded(false)
-            }
-        } catch (_: CancellationException) {
-            predictiveBackProgress = 0f
-        } finally {
-            predictiveBackProgress = 0f
-        }
-    }
-
-    val animatedScale by animateFloatAsState(
-        targetValue = if (predictiveBackProgress > 0f) 1f - (predictiveBackProgress * 0.14f) else 1f,
-        label = "predictiveBackScale"
-    )
-    val animatedCornerRadius by animateDpAsState(
-        targetValue = if (predictiveBackProgress > 0f) (predictiveBackProgress * 28).dp else 0.dp,
-        label = "predictiveBackCorners"
-    )
+    val isReducedMotion = LocalReducedMotion.current
+    val maxBackShiftDp = rememberPredictiveBackMaxShiftDp()
 
     // Filtered Video List
     val activeVideoList = remember(videoList, settingsManager.hideShortVideos, settingsVersion) {
@@ -791,18 +794,16 @@ fun MainMediaPlayerScreen(
         }.distinct().count()
     }
 
-    val filteredVideo = remember(activeVideoList, searchQuery, selectedVideoFolder, selectedDestination) {
-        if (selectedDestination != 0) emptyList()
-        else activeVideoList.filter { video ->
+    val filteredVideo = remember(activeVideoList, searchQuery, selectedVideoFolder) {
+        activeVideoList.filter { video ->
             val matchesFolder = selectedVideoFolder == "All Folders" || (video.folderName.ifEmpty { "Videos" } == selectedVideoFolder)
             val matchesQuery = searchQuery.isBlank() || video.title.contains(searchQuery, ignoreCase = true) || video.artist.contains(searchQuery, ignoreCase = true)
             matchesFolder && matchesQuery
         }
     }
 
-    val filteredAudio = remember(audioList, searchQuery, selectedDestination) {
-        if (selectedDestination != 1) emptyList()
-        else if (searchQuery.isBlank()) audioList
+    val filteredAudio = remember(audioList, searchQuery) {
+        if (searchQuery.isBlank()) audioList
         else audioList.filter {
             it.title.contains(searchQuery, ignoreCase = true) ||
                     it.artist.contains(searchQuery, ignoreCase = true) ||
@@ -872,6 +873,7 @@ fun MainMediaPlayerScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight(),
+                        contentWindowInsets = rememberStableSafeDrawingInsets(),
                         containerColor = MaterialTheme.colorScheme.background,
                         topBar = {
                             MainTopBarContainer(
@@ -896,6 +898,8 @@ fun MainMediaPlayerScreen(
                                 isMusicGridView = isMusicGridView,
                                 isSearchActive = isSearchActive,
                                 searchQuery = searchQuery,
+                                searchBackMotion = searchBackMotion,
+                                selectionBackMotion = selectionBackMotion,
                                 onClearSelection = { selectedMediaItems = emptySet() },
                                 onSelectAll = { pool -> selectedMediaItems = pool.toSet() },
                                 onRenameSelected = { itemToRename = selectedMediaItems.first() },
@@ -1043,39 +1047,131 @@ fun MainMediaPlayerScreen(
                     }
                 }
 
-                if (showVaultScreen) {
-                    PrivacyVaultScreen(
-                        vaultRepository = vaultRepository,
-                        securityManager = vaultSecurityManager,
-                        onPlayMedia = { item ->
-                            playerManager.playMedia(item, listOf(item))
-                            playerManager.setPlayerExpanded(true)
-                        },
-                        onLockVault = {
-                            showVaultScreen = false
-                            scope.launch {
-                                videoList = repository.getVideoList()
-                                audioList = repository.getAudioList()
+                AnimatedVisibility(
+                    visible = showVaultScreen,
+                    enter = if (isReducedMotion) {
+                        reducedMotionFadeIn()
+                    } else {
+                        slideInHorizontally(
+                            animationSpec = MaterialTheme.motionScheme.defaultSpatialSpec(),
+                            initialOffsetX = { it / 4 }
+                        ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec())
+                    },
+                    exit = if (isReducedMotion) {
+                        reducedMotionFadeOut()
+                    } else {
+                        val exitSign = if (vaultBackMotion.swipeEdge == NavigationEvent.EDGE_RIGHT) -1 else 1
+                        slideOutHorizontally(
+                            animationSpec = MaterialTheme.motionScheme.fastSpatialSpec(),
+                            targetOffsetX = { exitSign * (it / 4) }
+                        ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+                    }
+                ) {
+                    val vaultProgress = vaultBackMotion.progress
+                    val vaultScale = 1f - (vaultProgress * 0.08f)
+                    val vaultCorners = (vaultProgress * 24f).dp
+                    val vaultShiftDp = when (vaultBackMotion.swipeEdge) {
+                        NavigationEvent.EDGE_LEFT -> vaultProgress * maxBackShiftDp
+                        NavigationEvent.EDGE_RIGHT -> -vaultProgress * maxBackShiftDp
+                        else -> 0f
+                    }.dp
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .graphicsLayer {
+                                if (!isReducedMotion && vaultProgress > 0f) {
+                                    scaleX = vaultScale
+                                    scaleY = vaultScale
+                                    translationX = vaultShiftDp.toPx()
+                                    if (vaultCorners > 0.dp) {
+                                        clip = true
+                                        shape = RoundedCornerShape(vaultCorners)
+                                    }
+                                }
                             }
-                        },
-                        onBack = {
-                            showVaultScreen = false
-                            scope.launch {
-                                videoList = repository.getVideoList()
-                                audioList = repository.getAudioList()
-                            }
+                    ) {
+                        MaterialExpressiveTheme(
+                            colorScheme = MaterialTheme.colorScheme,
+                            motionScheme = MotionScheme.standard(),
+                            shapes = MaterialTheme.shapes,
+                            typography = MaterialTheme.typography
+                        ) {
+                            PrivacyVaultScreen(
+                                vaultRepository = vaultRepository,
+                                securityManager = vaultSecurityManager,
+                                onPlayMedia = { item ->
+                                    playerManager.playMedia(item, listOf(item))
+                                    playerManager.setPlayerExpanded(true)
+                                },
+                                onLockVault = {
+                                    showVaultScreen = false
+                                    scope.launch {
+                                        videoList = repository.getVideoList()
+                                        audioList = repository.getAudioList()
+                                    }
+                                },
+                                onBack = {
+                                    showVaultScreen = false
+                                    scope.launch {
+                                        videoList = repository.getVideoList()
+                                        audioList = repository.getAudioList()
+                                    }
+                                }
+                            )
                         }
-                    )
+                    }
                 }
             }
+
+            // Back handlers placed after Scaffold so they take priority over tab folder handlers
+            NavigationBackHandler(
+                state = searchBackState,
+                isBackEnabled = isSearchActive && selectedMediaItems.isEmpty() && !isExpanded && !showVaultScreen,
+                onBackCompleted = {
+                    isSearchActive = false
+                    searchQuery = ""
+                }
+            )
+
+            NavigationBackHandler(
+                state = selectionBackState,
+                isBackEnabled = selectedMediaItems.isNotEmpty() && !isExpanded && !showVaultScreen,
+                onBackCompleted = {
+                    selectedMediaItems = emptySet()
+                }
+            )
+
+            NavigationBackHandler(
+                state = vaultBackState,
+                isBackEnabled = showVaultScreen && !isExpanded,
+                onBackCompleted = {
+                    showVaultScreen = false
+                    scope.launch {
+                        videoList = repository.getVideoList()
+                        audioList = repository.getAudioList()
+                    }
+                }
+            )
+
+            NavigationBackHandler(
+                state = playerBackState,
+                isBackEnabled = isExpanded && !inPip,
+                onBackCompleted = {
+                    if (currentItem?.isVideo == true && !settingsManager.backgroundPlayback) {
+                        playerManager.stopVideo()
+                    } else {
+                        playerManager.setPlayerExpanded(false)
+                    }
+                }
+            )
 
             MainExpandedPlayerOverlay(
                 visible = (isExpanded || inPip) && (currentItem != null),
                 isVideo = currentItem?.isVideo == true,
                 inPip = inPip,
-                animatedScale = animatedScale,
-                animatedCornerRadius = animatedCornerRadius,
-                predictiveBackProgress = predictiveBackProgress,
+                backMotion = playerBackMotion,
+                maxBackShiftDp = maxBackShiftDp,
+                themeMode = themeMode,
                 pitchBlackEnabled = pitchBlackEnabled,
                 playerManager = playerManager,
                 videoViewModel = videoViewModel,
@@ -1141,20 +1237,29 @@ private fun MainNavigationRail(
     onSelectMediaHub: () -> Unit
 ) {
     NavigationRail(
-        containerColor = MaterialTheme.colorScheme.surface,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.primary,
-        modifier = Modifier.fillMaxHeight()
+        modifier = Modifier
+            .fillMaxHeight()
+            .windowInsetsPadding(
+                rememberStableSafeDrawingInsets().only(WindowInsetsSides.Vertical + WindowInsetsSides.Start)
+            )
     ) {
         Spacer(modifier = Modifier.height(16.dp))
         NavigationRailItem(
             selected = selectedDestination == 0,
             onClick = onSelectVideos,
-            icon = { Icon(Icons.Rounded.Movie, contentDescription = "Videos") },
+            icon = {
+                Icon(
+                    if (selectedDestination == 0) Icons.Rounded.Movie else Icons.Outlined.Movie,
+                    contentDescription = "Videos"
+                )
+            },
             label = { Text("Videos") },
             colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary,
+                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1162,12 +1267,17 @@ private fun MainNavigationRail(
         NavigationRailItem(
             selected = selectedDestination == 1,
             onClick = onSelectMusic,
-            icon = { Icon(Icons.Rounded.MusicNote, contentDescription = "Music") },
+            icon = {
+                Icon(
+                    if (selectedDestination == 1) Icons.Rounded.MusicNote else Icons.Outlined.MusicNote,
+                    contentDescription = "Music"
+                )
+            },
             label = { Text("Music") },
             colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary,
+                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1175,12 +1285,17 @@ private fun MainNavigationRail(
         NavigationRailItem(
             selected = selectedDestination == 2,
             onClick = onSelectMediaHub,
-            icon = { Icon(Icons.Rounded.FolderOpen, contentDescription = "Media Hub") },
+            icon = {
+                Icon(
+                    if (selectedDestination == 2) Icons.Rounded.SpaceDashboard else Icons.Outlined.SpaceDashboard,
+                    contentDescription = "Media Hub"
+                )
+            },
             label = { Text("Media Hub") },
             colors = NavigationRailItemDefaults.colors(
-                selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                selectedTextColor = MaterialTheme.colorScheme.primary,
-                indicatorColor = MaterialTheme.colorScheme.primary,
+                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                selectedTextColor = MaterialTheme.colorScheme.onSurface,
+                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
                 unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -1207,6 +1322,8 @@ private fun MainTopBarContainer(
     isMusicGridView: Boolean,
     isSearchActive: Boolean,
     searchQuery: String,
+    searchBackMotion: PredictiveBackMotion,
+    selectionBackMotion: PredictiveBackMotion,
     onClearSelection: () -> Unit,
     onSelectAll: (List<MediaItemModel>) -> Unit,
     onRenameSelected: () -> Unit,
@@ -1237,72 +1354,111 @@ private fun MainTopBarContainer(
                     )
                 )
             )
-            .statusBarsPadding()
-    ) {
-        if (selectedMediaItems.isNotEmpty()) {
-            MainSelectionTopBar(
-                selectedMediaItems = selectedMediaItems,
-                currentPool = currentSelectionPool,
-                onClearSelection = onClearSelection,
-                onSelectAll = { onSelectAll(currentSelectionPool) },
-                onRename = onRenameSelected,
-                onShare = onShareSelected,
-                onLockVault = onLockVaultSelected,
-                onDelete = onDeleteSelected
+            .windowInsetsPadding(
+                rememberStableSafeDrawingInsets().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
             )
-        } else {
-            when (selectedDestination) {
-                0 -> if (openedVideoFolder != null) {
-                    MainVideosFolderTopBar(
-                        folder = openedVideoFolder,
-                        videoSortOrder = videoSortOrder,
-                        showVideoSortMenu = showVideoSortMenu,
-                        isVideoGridView = isVideoGridView,
-                        onBack = onCloseVideoFolder,
-                        onToggleSortMenu = onToggleVideoSortMenu,
-                        onSelectSortOrder = onSelectVideoSortOrder,
-                        onToggleGridView = onToggleVideoGridView
-                    )
-                } else {
-                    MainVideosHomeTopBar(
-                        videoFolderCount = videoFolderCount,
-                        activeVideoCount = activeVideoCount,
-                        isSearchActive = isSearchActive,
-                        isVideoGridView = isVideoGridView,
-                        onToggleSearch = onToggleSearchActive,
-                        onToggleGridView = onToggleVideoGridView,
-                        onOpenSettings = onOpenVideoSettings
-                    )
-                }
+    ) {
+        val isReducedMotion = LocalReducedMotion.current
+        val topBarFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        val topBarFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+        var lastOpenedVideoFolder by remember { mutableStateOf(openedVideoFolder) }
+        if (openedVideoFolder != null) lastOpenedVideoFolder = openedVideoFolder
+        var lastOpenedMusicFolder by remember { mutableStateOf(openedMusicFolder) }
+        if (openedMusicFolder != null) lastOpenedMusicFolder = openedMusicFolder
 
-                1 -> if (openedMusicFolder != null) {
-                    MainMusicFolderTopBar(
-                        folder = openedMusicFolder,
-                        musicSortOrder = musicSortOrder,
-                        showMusicSortMenu = showMusicSortMenu,
-                        isMusicGridView = isMusicGridView,
-                        onBack = onCloseMusicFolder,
-                        onToggleSortMenu = onToggleMusicSortMenu,
-                        onSelectSortOrder = onSelectMusicSortOrder,
-                        onToggleGridView = onToggleMusicGridView
-                    )
-                } else {
-                    MainMusicHomeTopBar(
-                        musicFolderCount = musicFolderCount,
-                        audioCount = audioCount,
-                        isSearchActive = isSearchActive,
-                        isMusicGridView = isMusicGridView,
-                        musicSortOrder = musicSortOrder,
-                        showMusicSortMenu = showMusicSortMenu,
-                        onToggleSearch = onToggleSearchActive,
-                        onToggleGridView = onToggleMusicGridView,
-                        onToggleSortMenu = onToggleMusicSortMenu,
-                        onSelectSortOrder = onSelectMusicSortOrder,
-                        onReloadMedia = onReloadMedia
-                    )
+        val topBarMode = Triple(
+            selectedMediaItems.isNotEmpty(),
+            selectedDestination,
+            (selectedDestination == 0 && openedVideoFolder != null) ||
+                (selectedDestination == 1 && openedMusicFolder != null)
+        )
+        AnimatedContent(
+            targetState = topBarMode,
+            transitionSpec = {
+                val transform = when {
+                    isReducedMotion -> reducedMotionFadeTransform()
+                    initialState.first != targetState.first ->
+                        fadeIn(tween(90)) togetherWith fadeOut(tween(90))
+                    else -> fadeIn(topBarFadeIn) togetherWith fadeOut(topBarFadeOut)
                 }
+                transform using SizeTransform(clip = false) { _, _ ->
+                    snap()
+                }
+            },
+            label = "MainTopBarModeTransition"
+        ) { (isSelectionMode, dest, isFolderOpen) ->
+            if (isSelectionMode) {
+                MainSelectionTopBar(
+                    selectedMediaItems = selectedMediaItems,
+                    currentPool = currentSelectionPool,
+                    backMotion = selectionBackMotion,
+                    onClearSelection = onClearSelection,
+                    onSelectAll = { onSelectAll(currentSelectionPool) },
+                    onRename = onRenameSelected,
+                    onShare = onShareSelected,
+                    onLockVault = onLockVaultSelected,
+                    onDelete = onDeleteSelected
+                )
+            } else {
+                when (dest) {
+                    0 -> {
+                        val activeFolder = openedVideoFolder ?: lastOpenedVideoFolder
+                        if (isFolderOpen && activeFolder != null) {
+                            MainVideosFolderTopBar(
+                                folder = activeFolder,
+                                videoSortOrder = videoSortOrder,
+                                showVideoSortMenu = showVideoSortMenu,
+                                isVideoGridView = isVideoGridView,
+                                onBack = onCloseVideoFolder,
+                                onToggleSortMenu = onToggleVideoSortMenu,
+                                onSelectSortOrder = onSelectVideoSortOrder,
+                                onToggleGridView = onToggleVideoGridView
+                            )
+                        } else {
+                            MainVideosHomeTopBar(
+                                videoFolderCount = videoFolderCount,
+                                activeVideoCount = activeVideoCount,
+                                isSearchActive = isSearchActive,
+                                isVideoGridView = isVideoGridView,
+                                onToggleSearch = onToggleSearchActive,
+                                onToggleGridView = onToggleVideoGridView,
+                                onOpenSettings = onOpenVideoSettings
+                            )
+                        }
+                    }
 
-                else -> MainMediaHubTopBar()
+                    1 -> {
+                        val activeFolder = openedMusicFolder ?: lastOpenedMusicFolder
+                        if (isFolderOpen && activeFolder != null) {
+                            MainMusicFolderTopBar(
+                                folder = activeFolder,
+                                musicSortOrder = musicSortOrder,
+                                showMusicSortMenu = showMusicSortMenu,
+                                isMusicGridView = isMusicGridView,
+                                onBack = onCloseMusicFolder,
+                                onToggleSortMenu = onToggleMusicSortMenu,
+                                onSelectSortOrder = onSelectSortOrder@{ onSelectMusicSortOrder(it) },
+                                onToggleGridView = onToggleMusicGridView
+                            )
+                        } else {
+                            MainMusicHomeTopBar(
+                                musicFolderCount = musicFolderCount,
+                                audioCount = audioCount,
+                                isSearchActive = isSearchActive,
+                                isMusicGridView = isMusicGridView,
+                                musicSortOrder = musicSortOrder,
+                                showMusicSortMenu = showMusicSortMenu,
+                                onToggleSearch = onToggleSearchActive,
+                                onToggleGridView = onToggleMusicGridView,
+                                onToggleSortMenu = onToggleMusicSortMenu,
+                                onSelectSortOrder = onSelectMusicSortOrder,
+                                onReloadMedia = onReloadMedia
+                            )
+                        }
+                    }
+
+                    else -> MainMediaHubTopBar()
+                }
             }
         }
 
@@ -1316,7 +1472,62 @@ private fun MainTopBarContainer(
         MainSearchBar(
             visible = isSearchActive,
             searchQuery = searchQuery,
+            backMotion = searchBackMotion,
             onSearchQueryChange = onSearchQueryChange
+        )
+    }
+}
+
+@Composable
+private fun MainTopBarCircleButton(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    isActive: Boolean = false,
+    containerColor: Color? = null,
+    contentColor: Color? = null,
+    borderColor: Color? = null,
+    iconSize: androidx.compose.ui.unit.Dp = 18.dp
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor by animateExpressiveColorAsState(
+        targetValue = containerColor ?: if (isActive) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+        },
+        label = "topBarCircleBg"
+    )
+    val tintColor by animateExpressiveColorAsState(
+        targetValue = contentColor ?: if (isActive) {
+            MaterialTheme.colorScheme.onPrimaryContainer
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        label = "topBarCircleTint"
+    )
+    val baseModifier = Modifier
+        .size(38.dp)
+        .expressivePressScale(interactionSource, pressedScale = 0.90f)
+        .clip(CircleShape)
+        .background(bgColor)
+        .let { mod ->
+            if (borderColor != null) mod.border(1.dp, borderColor, CircleShape) else mod
+        }
+        .clickable(
+            interactionSource = interactionSource,
+            indication = ripple(),
+            onClick = onClick
+        )
+    Box(
+        modifier = baseModifier,
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tintColor,
+            modifier = Modifier.size(iconSize)
         )
     }
 }
@@ -1335,24 +1546,16 @@ private fun MainVideosFolderTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 68.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .clickable(onClick = onBack),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        MainTopBarCircleButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack,
+            iconSize = 20.dp
+        )
 
         Column(
             modifier = Modifier
@@ -1393,21 +1596,12 @@ private fun MainVideosFolderTopBar(
         }
 
         Box {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(if (videoSortOrder != 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable { onToggleSortMenu(true) },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = "Sort",
-                    tint = if (videoSortOrder != 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Tune,
+                contentDescription = "Sort",
+                onClick = { onToggleSortMenu(true) },
+                isActive = videoSortOrder != 0
+            )
             DropdownMenu(
                 expanded = showVideoSortMenu,
                 onDismissRequest = { onToggleSortMenu(false) },
@@ -1434,21 +1628,11 @@ private fun MainVideosFolderTopBar(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .clickable(onClick = onToggleGridView),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (isVideoGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                contentDescription = "Toggle Grid/List",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        MainTopBarCircleButton(
+            icon = if (isVideoGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+            contentDescription = "Toggle Grid/List",
+            onClick = onToggleGridView
+        )
     }
 }
 
@@ -1465,7 +1649,8 @@ private fun MainVideosHomeTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .defaultMinSize(minHeight = 68.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -1489,53 +1674,24 @@ private fun MainVideosHomeTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(if (isSearchActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onToggleSearch),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = if (isSearchActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Search,
+                contentDescription = "Search",
+                onClick = onToggleSearch,
+                isActive = isSearchActive
+            )
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onToggleGridView),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isVideoGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = "Toggle View",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = if (isVideoGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                contentDescription = "Toggle View",
+                onClick = onToggleGridView
+            )
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onOpenSettings),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Settings,
-                    contentDescription = "Settings",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Settings,
+                contentDescription = "Settings",
+                onClick = onOpenSettings
+            )
         }
     }
 }
@@ -1554,24 +1710,16 @@ private fun MainMusicFolderTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .defaultMinSize(minHeight = 68.dp)
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .clickable(onClick = onBack),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Back",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(20.dp)
-            )
-        }
+        MainTopBarCircleButton(
+            icon = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Back",
+            onClick = onBack,
+            iconSize = 20.dp
+        )
 
         Column(
             modifier = Modifier
@@ -1620,21 +1768,11 @@ private fun MainMusicFolderTopBar(
 
         Spacer(modifier = Modifier.width(8.dp))
 
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .clickable(onClick = onToggleGridView),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (isMusicGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                contentDescription = "Toggle Grid/List",
-                tint = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        MainTopBarCircleButton(
+            icon = if (isMusicGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+            contentDescription = "Toggle Grid/List",
+            onClick = onToggleGridView
+        )
     }
 }
 
@@ -1655,23 +1793,32 @@ private fun MainMusicHomeTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .defaultMinSize(minHeight = 68.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
             Text(
                 text = "Music",
                 style = MaterialTheme.typography.titleLarge,
                 fontWeight = FontWeight.ExtraBold,
                 color = MaterialTheme.colorScheme.onSurface,
-                letterSpacing = 0.5.sp
+                letterSpacing = 0.5.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "$musicFolderCount ${if (musicFolderCount == 1) "Folder" else "Folders"} • $audioCount Tracks",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -1679,37 +1826,18 @@ private fun MainMusicHomeTopBar(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(if (isSearchActive) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onToggleSearch),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Search,
-                    contentDescription = "Search",
-                    tint = if (isSearchActive) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Search,
+                contentDescription = "Search",
+                onClick = onToggleSearch,
+                isActive = isSearchActive
+            )
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onToggleGridView),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isMusicGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
-                    contentDescription = "Toggle View",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = if (isMusicGridView) Icons.AutoMirrored.Rounded.ViewList else Icons.Rounded.GridView,
+                contentDescription = "Toggle View",
+                onClick = onToggleGridView
+            )
 
             MusicSortMenuButton(
                 musicSortOrder = musicSortOrder,
@@ -1718,21 +1846,11 @@ private fun MainMusicHomeTopBar(
                 onSelectSortOrder = onSelectSortOrder
             )
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onReloadMedia),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = "Refresh",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Refresh,
+                contentDescription = "Refresh",
+                onClick = onReloadMedia
+            )
         }
     }
 }
@@ -1744,47 +1862,50 @@ private fun MusicSortMenuButton(
     onToggleSortMenu: (Boolean) -> Unit,
     onSelectSortOrder: (Int) -> Unit
 ) {
+    val sortOptions = remember {
+        listOf(
+            0 to "Sort by Date Added",
+            1 to "Sort by Title (A-Z)",
+            2 to "Sort by Artist",
+            3 to "Sort by File Size",
+            4 to "Sort by Duration"
+        )
+    }
     Box {
-        Box(
-            modifier = Modifier
-                .size(38.dp)
-                .clip(CircleShape)
-                .background(if (musicSortOrder != 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                .clickable { onToggleSortMenu(true) },
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Tune,
-                contentDescription = "Sort",
-                tint = if (musicSortOrder != 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(18.dp)
-            )
-        }
+        MainTopBarCircleButton(
+            icon = Icons.Rounded.Tune,
+            contentDescription = "Sort",
+            onClick = { onToggleSortMenu(true) },
+            isActive = musicSortOrder != 0
+        )
         DropdownMenu(
             expanded = showMusicSortMenu,
             onDismissRequest = { onToggleSortMenu(false) },
             modifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
         ) {
-            DropdownMenuItem(
-                text = { Text("Sort by Date Added", color = MaterialTheme.colorScheme.onSurface) },
-                onClick = { onSelectSortOrder(0) }
-            )
-            DropdownMenuItem(
-                text = { Text("Sort by Title (A-Z)", color = MaterialTheme.colorScheme.onSurface) },
-                onClick = { onSelectSortOrder(1) }
-            )
-            DropdownMenuItem(
-                text = { Text("Sort by Artist", color = MaterialTheme.colorScheme.onSurface) },
-                onClick = { onSelectSortOrder(2) }
-            )
-            DropdownMenuItem(
-                text = { Text("Sort by File Size", color = MaterialTheme.colorScheme.onSurface) },
-                onClick = { onSelectSortOrder(3) }
-            )
-            DropdownMenuItem(
-                text = { Text("Sort by Duration", color = MaterialTheme.colorScheme.onSurface) },
-                onClick = { onSelectSortOrder(4) }
-            )
+            sortOptions.forEach { (order, label) ->
+                val isSelected = musicSortOrder == order
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = label,
+                            color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    trailingIcon = if (isSelected) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = "Selected",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = { onSelectSortOrder(order) }
+                )
+            }
         }
     }
 }
@@ -1794,7 +1915,8 @@ private fun MainMediaHubTopBar() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 20.dp, vertical = 12.dp),
+            .defaultMinSize(minHeight = 68.dp)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column {
@@ -1818,17 +1940,26 @@ private fun MainMediaHubTopBar() {
 private fun MainSearchBar(
     visible: Boolean,
     searchQuery: String,
+    backMotion: PredictiveBackMotion,
     onSearchQueryChange: (String) -> Unit
 ) {
+    val isReducedMotion = LocalReducedMotion.current
     AnimatedVisibility(
         visible = visible,
-        enter = expandVertically(
-            animationSpec = tween(140, easing = FastOutSlowInEasing)
-        ) + fadeIn(animationSpec = tween(100)),
-        exit = shrinkVertically(
-            animationSpec = tween(100, easing = FastOutLinearInEasing)
-        ) + fadeOut(animationSpec = tween(80))
+        enter = if (isReducedMotion) {
+            reducedMotionFadeIn()
+        } else {
+            expandVertically(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
+                fadeIn(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+        },
+        exit = if (isReducedMotion) {
+            reducedMotionFadeOut()
+        } else {
+            shrinkVertically(animationSpec = MaterialTheme.motionScheme.fastSpatialSpec()) +
+                fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+        }
     ) {
+        val backProgress = backMotion.progress
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchQueryChange,
@@ -1836,7 +1967,20 @@ private fun MainSearchBar(
             singleLine = true,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 4.dp),
+                .padding(horizontal = 16.dp, vertical = 4.dp)
+                .graphicsLayer {
+                    if (!isReducedMotion && backProgress > 0f) {
+                        val scale = 1f - (backProgress * 0.04f)
+                        scaleX = scale
+                        scaleY = scale
+                        alpha = 1f - (backProgress * 0.45f)
+                        translationX = when (backMotion.swipeEdge) {
+                            NavigationEvent.EDGE_LEFT -> backProgress * 16.dp.toPx()
+                            NavigationEvent.EDGE_RIGHT -> -backProgress * 16.dp.toPx()
+                            else -> 0f
+                        }
+                    }
+                },
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -1859,17 +2003,46 @@ private fun MainBottomBarContainer(
     onSelectMusic: () -> Unit,
     onSelectMediaHub: () -> Unit
 ) {
+    val isReducedMotion = LocalReducedMotion.current
+    val stableInsets = rememberStableSafeDrawingInsets()
+    val miniPlayerSlideSpec = spring<IntOffset>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium
+    )
     Column {
         AnimatedVisibility(
             visible = isMiniPlayerVisible,
-            enter = slideInVertically(
-                initialOffsetY = { it },
-                animationSpec = tween(150, easing = FastOutSlowInEasing)
-            ) + fadeIn(animationSpec = tween(100)),
-            exit = slideOutVertically(
-                targetOffsetY = { it },
-                animationSpec = tween(120, easing = FastOutLinearInEasing)
-            ) + fadeOut(animationSpec = tween(80))
+            modifier = Modifier
+                .clipToBounds()
+                .then(
+                    if (isWideScreen) {
+                        Modifier.windowInsetsPadding(
+                            stableInsets.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+                        )
+                    } else {
+                        Modifier
+                    }
+                ),
+            enter = if (isReducedMotion) {
+                reducedMotionFadeIn()
+            } else {
+                slideInVertically(
+                    initialOffsetY = { it / 2 },
+                    animationSpec = miniPlayerSlideSpec
+                ) + fadeIn(
+                    animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
+                )
+            },
+            exit = if (isReducedMotion) {
+                reducedMotionFadeOut()
+            } else {
+                slideOutVertically(
+                    targetOffsetY = { it / 2 },
+                    animationSpec = miniPlayerSlideSpec
+                ) + fadeOut(
+                    animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing)
+                )
+            }
         ) {
             BottomMiniPlayer(
                 playerManager = playerManager,
@@ -1934,87 +2107,110 @@ private fun MainTabContentHost(
     onOpenPrivacyVault: () -> Unit,
     onCheckAppUpdate: () -> Unit
 ) {
+    val isReducedMotion = LocalReducedMotion.current
+    val tabFadeIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val tabFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
     Box(
         modifier = Modifier
             .fillMaxSize()
             .padding(innerPadding)
+            .consumeWindowInsets(innerPadding)
+            .imePadding()
     ) {
-        when (selectedDestination) {
-            0 -> {
-                VideosTabScreen(
-                    videos = filteredVideo,
-                    isGridView = isVideoGridView,
-                    openedFolder = openedVideoFolder,
-                    onOpenFolder = onOpenVideoFolder,
-                    sortOrder = videoSortOrder,
-                    playbackPositionsFlow = playerManager.playbackPositions,
-                    playbackTimestampsFlow = playerManager.playbackTimestamps,
-                    playedMediaIdsFlow = playerManager.playedMediaIds,
-                    isPlayerObscured = isPlayerObscured,
-                    currentPlayingId = currentPlayingId,
-                    hasPermission = hasPermission,
-                    onToggleView = onToggleVideoView,
-                    onPlayVideo = onPlayMedia,
-                    onRequestPermission = onRequestPermission,
-                    onPickFiles = { onPickMediaFiles(arrayOf("video/*", "audio/*")) },
-                    onDeleteVideo = onDeleteMedia,
-                    onRenameVideo = onRenameMedia,
-                    onMoveToVault = onMoveToVault,
-                    searchQuery = searchQuery,
-                    selectedMediaItems = selectedMediaItems,
-                    onToggleSelectItem = onToggleSelectItem,
-                    onStartSelection = onStartSelection,
-                    onRemoveFromContinueWatching = onRemoveFromContinueWatching,
-                    onClearAllContinueWatching = onClearAllContinueWatching
-                )
-            }
-
-            1 -> {
-                MusicTabScreen(
-                    audioList = filteredAudio,
-                    isGridView = isMusicGridView,
-                    openedFolder = openedMusicFolder,
-                    onOpenFolder = onOpenMusicFolder,
-                    sortOrder = musicSortOrder,
-                    currentPlayingId = currentPlayingId,
-                    hasPermission = hasPermission,
-                    onToggleView = onToggleMusicView,
-                    filterTab = musicFilterTab,
-                    onFilterTabSelect = onMusicFilterTabSelect,
-                    onPlayAudio = { audio, playlist -> onPlayMedia(audio, playlist, null) },
-                    onShuffleAll = onShuffleAllMusic,
-                    onRequestPermission = onRequestPermission,
-                    onPickFiles = { onPickMediaFiles(arrayOf("audio/*", "video/*")) },
-                    onDeleteAudio = onDeleteMedia,
-                    onRenameAudio = onRenameMedia,
-                    onMoveToVault = onMoveToVault,
-                    searchQuery = searchQuery,
-                    selectedMediaItems = selectedMediaItems,
-                    onToggleSelectItem = onToggleSelectItem,
-                    onStartSelection = onStartSelection
-                )
-            }
-
-            else -> {
-                val videoTotalBytes = remember(activeVideoList) {
-                    activeVideoList.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+        AnimatedContent(
+            targetState = selectedDestination,
+            transitionSpec = {
+                if (isReducedMotion) {
+                    reducedMotionFadeTransform()
+                } else {
+                    fadeIn(tabFadeIn) togetherWith fadeOut(tabFadeOut)
                 }
-                val audioTotalBytes = remember(audioList) {
-                    audioList.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+            },
+            label = "MainTabSwitch"
+        ) { destination ->
+            val tabDispatcherOwner = rememberNavigationEventDispatcherOwner(
+                enabled = destination == selectedDestination
+            )
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides tabDispatcherOwner) {
+                when (destination) {
+                    0 -> {
+                        VideosTabScreen(
+                            videos = filteredVideo,
+                            isGridView = isVideoGridView,
+                            openedFolder = openedVideoFolder,
+                            onOpenFolder = onOpenVideoFolder,
+                            sortOrder = videoSortOrder,
+                            playbackPositionsFlow = playerManager.playbackPositions,
+                            playbackTimestampsFlow = playerManager.playbackTimestamps,
+                            playedMediaIdsFlow = playerManager.playedMediaIds,
+                            isPlayerObscured = isPlayerObscured,
+                            currentPlayingId = currentPlayingId,
+                            hasPermission = hasPermission,
+                            onToggleView = onToggleVideoView,
+                            onPlayVideo = onPlayMedia,
+                            onRequestPermission = onRequestPermission,
+                            onPickFiles = { onPickMediaFiles(arrayOf("video/*", "audio/*")) },
+                            onDeleteVideo = onDeleteMedia,
+                            onRenameVideo = onRenameMedia,
+                            onMoveToVault = onMoveToVault,
+                            searchQuery = searchQuery,
+                            selectedMediaItems = selectedMediaItems,
+                            onToggleSelectItem = onToggleSelectItem,
+                            onStartSelection = onStartSelection,
+                            onRemoveFromContinueWatching = onRemoveFromContinueWatching,
+                            onClearAllContinueWatching = onClearAllContinueWatching
+                        )
+                    }
+
+                    1 -> {
+                        MusicTabScreen(
+                            audioList = filteredAudio,
+                            isGridView = isMusicGridView,
+                            openedFolder = openedMusicFolder,
+                            onOpenFolder = onOpenMusicFolder,
+                            sortOrder = musicSortOrder,
+                            currentPlayingId = currentPlayingId,
+                            hasPermission = hasPermission,
+                            onToggleView = onToggleMusicView,
+                            filterTab = musicFilterTab,
+                            onFilterTabSelect = onMusicFilterTabSelect,
+                            onPlayAudio = { audio, playlist -> onPlayMedia(audio, playlist, null) },
+                            onShuffleAll = onShuffleAllMusic,
+                            onRequestPermission = onRequestPermission,
+                            onPickFiles = { onPickMediaFiles(arrayOf("audio/*", "video/*")) },
+                            onDeleteAudio = onDeleteMedia,
+                            onRenameAudio = onRenameMedia,
+                            onMoveToVault = onMoveToVault,
+                            searchQuery = searchQuery,
+                            selectedMediaItems = selectedMediaItems,
+                            onToggleSelectItem = onToggleSelectItem,
+                            onStartSelection = onStartSelection,
+                            isPlayerObscured = isPlayerObscured
+                        )
+                    }
+
+                    else -> {
+                        val videoTotalBytes = remember(activeVideoList) {
+                            activeVideoList.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                        }
+                        val audioTotalBytes = remember(audioList) {
+                            audioList.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+                        }
+                        MediaHubPage(
+                            onPickFiles = { onPickMediaFiles(arrayOf("video/*", "audio/*")) },
+                            onPickFolder = onPickFolder,
+                            onPlayStream = onPlayStream,
+                            recentStreams = recentStreamsState,
+                            onDeleteRecentStream = onDeleteRecentStream,
+                            onClearAllRecentStreams = onClearAllRecentStreams,
+                            onOpenPrivacyVault = onOpenPrivacyVault,
+                            onCheckAppUpdate = onCheckAppUpdate,
+                            videoTotalBytes = videoTotalBytes,
+                            audioTotalBytes = audioTotalBytes,
+                            vaultCount = vaultItemCount
+                        )
+                    }
                 }
-                MediaHubPage(
-                    onPickFiles = { onPickMediaFiles(arrayOf("video/*", "audio/*")) },
-                    onPickFolder = onPickFolder,
-                    onPlayStream = onPlayStream,
-                    recentStreams = recentStreamsState,
-                    onDeleteRecentStream = onDeleteRecentStream,
-                    onClearAllRecentStreams = onClearAllRecentStreams,
-                    onOpenPrivacyVault = onOpenPrivacyVault,
-                    onCheckAppUpdate = onCheckAppUpdate,
-                    videoTotalBytes = videoTotalBytes,
-                    audioTotalBytes = audioTotalBytes,
-                    vaultCount = vaultItemCount
-                )
             }
         }
     }
@@ -2025,9 +2221,9 @@ private fun MainExpandedPlayerOverlay(
     visible: Boolean,
     isVideo: Boolean,
     inPip: Boolean,
-    animatedScale: Float,
-    animatedCornerRadius: androidx.compose.ui.unit.Dp,
-    predictiveBackProgress: Float,
+    backMotion: PredictiveBackMotion,
+    maxBackShiftDp: Float,
+    themeMode: AppThemeMode,
     pitchBlackEnabled: Boolean,
     playerManager: MediaPlayerManager,
     videoViewModel: PlayerViewModel,
@@ -2036,67 +2232,104 @@ private fun MainExpandedPlayerOverlay(
     onEnterPip: () -> Unit,
     onCollapseMusic: () -> Unit
 ) {
-    val context = LocalContext.current
     var activeIsVideo by remember { mutableStateOf(isVideo) }
     if (visible) {
         activeIsVideo = isVideo
     }
+    val isReducedMotion = LocalReducedMotion.current
+    val overlayEnterSpec = spring<IntOffset>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMediumLow
+    )
+    val overlayExitSpec = spring<IntOffset>(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = Spring.StiffnessMedium
+    )
+
+    // VideoPlayerView renders to a hardware SurfaceView, which punches through Compose alpha/bounds
+    // during slide/fade transitions and delays system bar & orientation restoration if animated on exit.
+    val skipOverlayMotion = inPip || activeIsVideo
 
     AnimatedVisibility(
         visible = visible,
-        enter = if (inPip) EnterTransition.None else (slideInVertically(
-            initialOffsetY = { fullHeight -> fullHeight },
-            animationSpec = tween(durationMillis = 160, easing = FastOutSlowInEasing)
-        ) + fadeIn(animationSpec = tween(durationMillis = 120, easing = LinearOutSlowInEasing))),
-        exit = if (inPip) ExitTransition.None else (slideOutVertically(
-            targetOffsetY = { fullHeight -> fullHeight },
-            animationSpec = tween(durationMillis = 140, easing = FastOutLinearInEasing)
-        ) + fadeOut(animationSpec = tween(durationMillis = 100, easing = FastOutLinearInEasing))),
+        enter = when {
+            skipOverlayMotion -> EnterTransition.None
+            isReducedMotion -> reducedMotionFadeIn()
+            else -> slideInVertically(
+                initialOffsetY = { fullHeight -> fullHeight },
+                animationSpec = overlayEnterSpec
+            ) + fadeIn(animationSpec = MaterialTheme.motionScheme.defaultEffectsSpec())
+        },
+        exit = when {
+            skipOverlayMotion -> ExitTransition.None
+            isReducedMotion -> reducedMotionFadeOut()
+            else -> slideOutVertically(
+                targetOffsetY = { fullHeight -> fullHeight },
+                animationSpec = overlayExitSpec
+            ) + fadeOut(animationSpec = MaterialTheme.motionScheme.fastEffectsSpec())
+        },
         modifier = Modifier.fillMaxSize()
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    if (!inPip) {
-                        scaleX = animatedScale
-                        scaleY = animatedScale
-                        translationY = predictiveBackProgress * 260.dp.toPx()
-                        if (animatedCornerRadius > 0.dp) {
-                            clip = true
-                            shape = RoundedCornerShape(animatedCornerRadius)
+        val backProgress = if (!inPip && !activeIsVideo && !isReducedMotion) backMotion.progress else 0f
+        val animatedScale = 1f - (backProgress * 0.12f)
+        val animatedCornerRadius = (backProgress * 28f).dp
+        val shiftDp = when (backMotion.swipeEdge) {
+            NavigationEvent.EDGE_LEFT -> backProgress * maxBackShiftDp
+            NavigationEvent.EDGE_RIGHT -> -backProgress * maxBackShiftDp
+            else -> 0f
+        }.dp
+        Box(modifier = Modifier.fillMaxSize()) {
+            if (!inPip && !activeIsVideo && !isReducedMotion && backProgress > 0f) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = (1f - backProgress) * 0.32f))
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        if (backProgress > 0f) {
+                            scaleX = animatedScale
+                            scaleY = animatedScale
+                            translationX = shiftDp.toPx()
+                            translationY = backProgress * 140.dp.toPx()
+                            if (animatedCornerRadius > 0.dp) {
+                                clip = true
+                                shape = RoundedCornerShape(animatedCornerRadius)
+                            }
                         }
                     }
-                }
-                .background(Color.Black)
-        ) {
-            if (activeIsVideo) {
-                val videoColorScheme = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    dynamicDarkColorScheme(context)
-                } else {
-                    darkColorScheme()
-                }
-                MaterialTheme(colorScheme = videoColorScheme) {
-                    VideoPlayerView(
-                        playerManager = playerManager,
-                        videoViewModel = videoViewModel,
-                        onBack = onBackVideo,
-                        onEnterPip = onEnterPip,
-                        isInPipMode = inPip,
-                        settingsManager = settingsManager,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                }
-            } else if (!inPip) {
-                MediaPlayerTheme(
-                    darkTheme = true,
-                    oledMode = pitchBlackEnabled
-                ) {
-                    MusicNowPlayingScreen(
-                        playerManager = playerManager,
-                        onCollapse = onCollapseMusic,
-                        isPitchBlack = pitchBlackEnabled
-                    )
+                    .background(MaterialTheme.colorScheme.surfaceContainerLowest)
+            ) {
+                if (activeIsVideo) {
+                    MediaPlayerTheme(
+                        themeMode = AppThemeMode.DARK,
+                        oledMode = pitchBlackEnabled,
+                        motionScheme = MotionScheme.standard()
+                    ) {
+                        VideoPlayerView(
+                            playerManager = playerManager,
+                            videoViewModel = videoViewModel,
+                            onBack = onBackVideo,
+                            onEnterPip = onEnterPip,
+                            isInPipMode = inPip,
+                            settingsManager = settingsManager,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                } else if (!inPip) {
+                    MediaPlayerTheme(
+                        themeMode = themeMode,
+                        oledMode = pitchBlackEnabled
+                    ) {
+                        MusicNowPlayingScreen(
+                            playerManager = playerManager,
+                            onCollapse = onCollapseMusic,
+                            isPitchBlack = pitchBlackEnabled
+                        )
+                    }
                 }
             }
         }
@@ -2212,6 +2445,7 @@ private fun MainModalDialogsHost(
 private fun MainSelectionTopBar(
     selectedMediaItems: Set<MediaItemModel>,
     currentPool: List<MediaItemModel>,
+    backMotion: PredictiveBackMotion,
     onClearSelection: () -> Unit,
     onSelectAll: () -> Unit,
     onRename: () -> Unit,
@@ -2219,29 +2453,36 @@ private fun MainSelectionTopBar(
     onLockVault: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isReducedMotion = LocalReducedMotion.current
+    val backProgress = backMotion.progress
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .defaultMinSize(minHeight = 68.dp)
+            .graphicsLayer {
+                if (!isReducedMotion && backProgress > 0f) {
+                    val scale = 1f - (backProgress * 0.03f)
+                    scaleX = scale
+                    scaleY = scale
+                    alpha = 1f - (backProgress * 0.35f)
+                    translationX = when (backMotion.swipeEdge) {
+                        NavigationEvent.EDGE_LEFT -> backProgress * 14.dp.toPx()
+                        NavigationEvent.EDGE_RIGHT -> -backProgress * 14.dp.toPx()
+                        else -> 0f
+                    }
+                }
+            }
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onClearSelection),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Cancel Selection",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Close,
+                contentDescription = "Cancel Selection",
+                onClick = onClearSelection,
+                iconSize = 20.dp
+            )
             Spacer(modifier = Modifier.width(12.dp))
             Column {
                 Text(
@@ -2265,91 +2506,49 @@ private fun MainSelectionTopBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             val isAllSelected = currentPool.isNotEmpty() && selectedMediaItems.containsAll(currentPool)
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable {
-                        if (isAllSelected) onClearSelection() else onSelectAll()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (isAllSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
-                    contentDescription = if (isAllSelected) "Deselect All" else "Select All",
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = if (isAllSelected) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+                contentDescription = if (isAllSelected) "Deselect All" else "Select All",
+                onClick = { if (isAllSelected) onClearSelection() else onSelectAll() },
+                contentColor = MaterialTheme.colorScheme.primary,
+                iconSize = 20.dp
+            )
 
             if (selectedMediaItems.size == 1) {
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                        .clickable(onClick = onRename),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Edit,
-                        contentDescription = "Rename File",
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                    .clickable(onClick = onShare),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Share,
-                    contentDescription = "Share Selected Files",
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp)
+                MainTopBarCircleButton(
+                    icon = Icons.Rounded.Edit,
+                    contentDescription = "Rename File",
+                    onClick = onRename,
+                    iconSize = 18.dp
                 )
             }
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.tertiaryContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f), CircleShape)
-                    .clickable(onClick = onLockVault),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Lock,
-                    contentDescription = "Hide in Privacy Vault",
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Share,
+                contentDescription = "Share Selected Files",
+                onClick = onShare,
+                iconSize = 20.dp
+            )
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.errorContainer)
-                    .border(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f), CircleShape)
-                    .clickable(onClick = onDelete),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Delete,
-                    contentDescription = "Delete Selected Files",
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Lock,
+                contentDescription = "Hide in Privacy Vault",
+                onClick = onLockVault,
+                containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+                borderColor = MaterialTheme.colorScheme.tertiary.copy(alpha = 0.4f),
+                iconSize = 18.dp
+            )
+
+            MainTopBarCircleButton(
+                icon = Icons.Rounded.Delete,
+                contentDescription = "Delete Selected Files",
+                onClick = onDelete,
+                containerColor = MaterialTheme.colorScheme.errorContainer,
+                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                borderColor = MaterialTheme.colorScheme.error.copy(alpha = 0.4f),
+                iconSize = 20.dp
+            )
         }
     }
 }
@@ -2361,13 +2560,10 @@ private fun MainFloatingBottomDock(
     onSelectMusic: () -> Unit,
     onSelectMediaHub: () -> Unit
 ) {
-    val activeAccentColor = MaterialTheme.colorScheme.primary
+    val isReducedMotion = LocalReducedMotion.current
     val indicatorFraction by animateFloatAsState(
         targetValue = selectedDestination.toFloat(),
-        animationSpec = tween(
-            durationMillis = 120,
-            easing = FastOutSlowInEasing
-        ),
+        animationSpec = if (isReducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
         label = "dockIndicatorFraction"
     )
 
@@ -2375,71 +2571,62 @@ private fun MainFloatingBottomDock(
         modifier = Modifier
             .fillMaxWidth()
             .padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 4.dp)
-            .navigationBarsPadding(),
+            .windowInsetsPadding(
+                rememberStableSafeDrawingInsets().only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal)
+            ),
         contentAlignment = Alignment.Center
     ) {
         Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f),
-            border = androidx.compose.foundation.BorderStroke(
-                1.dp,
-                Brush.horizontalGradient(
-                    listOf(
-                        activeAccentColor.copy(alpha = 0.40f),
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.40f),
-                        activeAccentColor.copy(alpha = 0.40f)
-                    )
-                )
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 2.dp,
+            shadowElevation = 6.dp,
+            border = BorderStroke(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.50f)
             ),
-            shadowElevation = 14.dp,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(64.dp)
+                .height(68.dp)
         ) {
-            Box(
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                    .padding(5.dp)
             ) {
+                val tabWidth = maxWidth / 3f
+                val tabWidthPx = with(LocalDensity.current) { tabWidth.toPx() }
                 Box(
                     modifier = Modifier
-                        .fillMaxWidth(1f / 3f)
+                        .width(tabWidth)
                         .fillMaxHeight()
-                        .graphicsLayer {
-                            translationX = indicatorFraction * size.width
-                        }
-                        .padding(horizontal = 3.dp, vertical = 2.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(
-                                    activeAccentColor.copy(alpha = 0.24f),
-                                    activeAccentColor.copy(alpha = 0.08f)
-                                )
+                        .offset {
+                            IntOffset(
+                                x = (indicatorFraction * tabWidthPx).roundToInt(),
+                                y = 0
                             )
-                        )
+                        }
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer)
                         .border(
-                            1.dp,
-                            Brush.verticalGradient(
-                                listOf(
-                                    activeAccentColor.copy(alpha = 0.60f),
-                                    activeAccentColor.copy(alpha = 0.15f)
-                                )
-                            ),
-                            RoundedCornerShape(20.dp)
+                            width = 1.dp,
+                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.25f),
+                            shape = CircleShape
                         )
                 )
 
                 Row(
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .selectableGroup(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FloatingDockItem(
                         selected = selectedDestination == 0,
                         onClick = onSelectVideos,
                         icon = Icons.Rounded.Movie,
+                        unselectedIcon = Icons.Outlined.Movie,
                         label = "Videos",
-                        activeColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
 
@@ -2447,17 +2634,17 @@ private fun MainFloatingBottomDock(
                         selected = selectedDestination == 1,
                         onClick = onSelectMusic,
                         icon = Icons.Rounded.MusicNote,
+                        unselectedIcon = Icons.Outlined.MusicNote,
                         label = "Music",
-                        activeColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
 
                     FloatingDockItem(
                         selected = selectedDestination == 2,
                         onClick = onSelectMediaHub,
-                        icon = Icons.Rounded.FolderOpen,
+                        icon = Icons.Rounded.SpaceDashboard,
+                        unselectedIcon = Icons.Outlined.SpaceDashboard,
                         label = "Media Hub",
-                        activeColor = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -2465,3 +2652,8 @@ private fun MainFloatingBottomDock(
         }
     }
 }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun rememberStableSafeDrawingInsets(): WindowInsets =
+    WindowInsets.systemBarsIgnoringVisibility.union(WindowInsets.displayCutout)

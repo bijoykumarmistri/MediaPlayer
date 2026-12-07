@@ -13,6 +13,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
@@ -41,6 +43,7 @@ fun RenameFileDialog(
     }
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val haptic = LocalHapticFeedback.current
 
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
@@ -72,7 +75,11 @@ fun RenameFileDialog(
             }
         },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+            ) {
                 Text(
                     text = "Enter a new name for this file:",
                     style = MaterialTheme.typography.bodyMedium,
@@ -100,6 +107,7 @@ fun RenameFileDialog(
                     keyboardActions = KeyboardActions(
                         onDone = {
                             if (isValid) {
+                                haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                 keyboardController?.hide()
                                 onConfirm(currentTrimmed)
                             }
@@ -129,6 +137,7 @@ fun RenameFileDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     keyboardController?.hide()
                     onConfirm(currentTrimmed)
                 },

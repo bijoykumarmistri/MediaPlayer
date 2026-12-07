@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +37,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +53,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 import com.mediaplayer.util.AppReleaseInfo
 import com.mediaplayer.util.AppUpdateManager
 
@@ -167,13 +172,39 @@ object DistributionPlatform {
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val upiCopyInteraction = remember { MutableInteractionSource() }
+                val upiCopyCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = upiCopyInteraction,
+                    defaultRadius = 14.dp,
+                    pressedRadius = 20.dp
+                )
+                val copyBadgeBg by animateExpressiveColorAsState(
+                    targetValue = if (isUpiCopied) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    },
+                    label = "upiCopyBadgeBg"
+                )
+                val copyBadgeFg by animateExpressiveColorAsState(
+                    targetValue = if (isUpiCopied) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    label = "upiCopyBadgeFg"
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
+                        .expressivePressScale(upiCopyInteraction, pressedScale = 0.98f)
+                        .clip(RoundedCornerShape(upiCopyCorner))
                         .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp))
-                        .clickable {
+                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(upiCopyCorner))
+                        .clickable(
+                            interactionSource = upiCopyInteraction,
+                            indication = ripple()
+                        ) {
                             copyUpiId(context)
                             isUpiCopied = true
                         }
@@ -195,13 +226,7 @@ object DistributionPlatform {
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
-                            .background(
-                                if (isUpiCopied) {
-                                    MaterialTheme.colorScheme.primaryContainer
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerHighest
-                                }
-                            )
+                            .background(copyBadgeBg)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -210,11 +235,7 @@ object DistributionPlatform {
                             Icon(
                                 imageVector = if (isUpiCopied) Icons.Rounded.Check else Icons.Rounded.ContentCopy,
                                 contentDescription = "Copy UPI ID",
-                                tint = if (isUpiCopied) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                },
+                                tint = copyBadgeFg,
                                 modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(4.dp))
@@ -222,11 +243,7 @@ object DistributionPlatform {
                                 text = if (isUpiCopied) "Copied" else "Copy",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isUpiCopied) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                }
+                                color = copyBadgeFg
                             )
                         }
                     }
@@ -239,13 +256,23 @@ object DistributionPlatform {
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     listOf("50" to "₹50", "100" to "₹100", "250" to "₹250", "500" to "₹500").forEach { (amount, label) ->
+                        val chipInteraction = remember { MutableInteractionSource() }
+                        val chipCorner by rememberExpressivePressCornerRadius(
+                            interactionSource = chipInteraction,
+                            defaultRadius = 12.dp,
+                            pressedRadius = 18.dp
+                        )
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
+                                .expressivePressScale(chipInteraction, pressedScale = 0.94f)
+                                .clip(RoundedCornerShape(chipCorner))
                                 .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(12.dp))
-                                .clickable { openUpiPayment(context, amount) }
+                                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(chipCorner))
+                                .clickable(
+                                    interactionSource = chipInteraction,
+                                    indication = ripple()
+                                ) { openUpiPayment(context, amount) }
                                 .padding(vertical = 9.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -261,16 +288,24 @@ object DistributionPlatform {
 
                 Spacer(modifier = Modifier.height(12.dp))
 
+                val payInteraction = remember { MutableInteractionSource() }
+                val payCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = payInteraction,
+                    defaultRadius = 14.dp,
+                    pressedRadius = 22.dp
+                )
                 Button(
                     onClick = { openUpiPayment(context, null) },
+                    interactionSource = payInteraction,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(payCorner),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(46.dp)
+                        .expressivePressScale(payInteraction)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.AccountBalanceWallet,
@@ -331,14 +366,22 @@ object DistributionPlatform {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val githubInteraction = remember { MutableInteractionSource() }
+                    val githubCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = githubInteraction,
+                        defaultRadius = 14.dp,
+                        pressedRadius = 20.dp
+                    )
                     OutlinedButton(
                         onClick = { AppUpdateManager.openUrl(context, DEVELOPER_GITHUB_PROFILE_URL) },
+                        interactionSource = githubInteraction,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(githubCorner),
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
+                            .expressivePressScale(githubInteraction)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Launch,
@@ -350,14 +393,22 @@ object DistributionPlatform {
                         Text("GitHub Profile", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
 
+                    val privacyInteraction = remember { MutableInteractionSource() }
+                    val privacyCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = privacyInteraction,
+                        defaultRadius = 14.dp,
+                        pressedRadius = 20.dp
+                    )
                     OutlinedButton(
                         onClick = { AppUpdateManager.openUrl(context, PRIVACY_POLICY_URL) },
+                        interactionSource = privacyInteraction,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(privacyCorner),
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
+                            .expressivePressScale(privacyInteraction)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PrivacyTip,

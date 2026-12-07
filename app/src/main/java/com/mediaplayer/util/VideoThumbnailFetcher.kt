@@ -35,16 +35,6 @@ class VideoThumbnailFetcher(
 ) : Fetcher {
 
     companion object {
-        private val maxMemory = (Runtime.getRuntime().maxMemory() / 1024).toInt() // KB
-        private val cacheSize = (maxMemory / 24).coerceIn(8192, 49152) // 8MB - 48MB in KB
-
-        // In-memory bitmap cache sized by actual byte count to prevent OutOfMemoryError
-        val memoryCache = object : LruCache<Uri, Bitmap>(cacheSize) {
-            override fun sizeOf(key: Uri, value: Bitmap): Int {
-                return (value.byteCount / 1024).coerceAtLeast(1)
-            }
-        }
-
         // Bounded negative cache (max 500 items) to prevent unbounded memory growth
         private val noThumbnailLru = LruCache<Uri, Boolean>(500)
 
@@ -75,7 +65,6 @@ class VideoThumbnailFetcher(
         }
 
         fun clearMemoryCache() {
-            memoryCache.evictAll()
             noThumbnailLru.evictAll()
         }
 
@@ -93,16 +82,6 @@ class VideoThumbnailFetcher(
             )
         }
 
-        // 1. In-memory fast cache check
-        val cachedBitmap = memoryCache.get(uri)
-        if ((cachedBitmap != null) && (!cachedBitmap.isRecycled)) {
-            return@withContext DrawableResult(
-                drawable = cachedBitmap.toDrawable(context.resources),
-                isSampled = false,
-                dataSource = DataSource.MEMORY
-            )
-        }
-
         val targetW = (options.size.width as? Dimension.Pixels)?.px?.coerceIn(120, 1080) ?: 360
         val targetH = (options.size.height as? Dimension.Pixels)?.px?.coerceIn(90, 720) ?: 200
 
@@ -110,7 +89,6 @@ class VideoThumbnailFetcher(
         if ((Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) && (uri.authority == MediaStore.AUTHORITY)) {
             try {
                 val thumb = context.contentResolver.loadThumbnail(uri, Size(targetW, targetH), null)
-                memoryCache.put(uri, thumb)
                 return@withContext DrawableResult(
                     drawable = thumb.toDrawable(context.resources),
                     isSampled = true,
@@ -122,7 +100,7 @@ class VideoThumbnailFetcher(
         }
 
         extractionSemaphore.withPermit {
-            // Re-check caches after acquiring permit
+            // Re-check negative cache after acquiring permit
             if (noThumbnailCache.contains(uri)) {
                 return@withPermit DrawableResult(
                     drawable = emptyThumbnailDrawable,
@@ -130,18 +108,10 @@ class VideoThumbnailFetcher(
                     dataSource = DataSource.MEMORY
                 )
             }
-            val cachedAfterWait = memoryCache.get(uri)
-            if ((cachedAfterWait != null) && (!cachedAfterWait.isRecycled)) {
-                return@withPermit DrawableResult(
-                    drawable = cachedAfterWait.toDrawable(context.resources),
-                    isSampled = false,
-                    dataSource = DataSource.MEMORY
-                )
-            }
 
             var bitmap: Bitmap? = null
 
-            // 2. High-speed keyframe extraction via MediaMetadataRetriever (hardware-sync frame scaled to target size)
+            // High-speed keyframe extraction via MediaMetadataRetriever (hardware-sync frame scaled to target size)
             val retriever = MediaMetadataRetriever()
             try {
                 retriever.setDataSource(context, uri)
@@ -162,7 +132,6 @@ class VideoThumbnailFetcher(
             }
 
             if (bitmap != null) {
-                memoryCache.put(uri, bitmap)
                 DrawableResult(
                     drawable = bitmap.toDrawable(context.resources),
                     isSampled = true,

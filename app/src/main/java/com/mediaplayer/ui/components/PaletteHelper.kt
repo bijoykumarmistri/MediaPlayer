@@ -19,9 +19,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 data class DominantColors(
-    val dominant: Color = Color(0xFF1E202B),
-    val accent: Color = Color(0xFF00E5FF),
-    val darkBackground: Color = Color(0xFF0A0B0E),
+    val dominant: Color = Color.Unspecified,
+    val accent: Color = Color.Unspecified,
+    val darkBackground: Color = Color.Unspecified,
 )
 
 private val dominantColorsCache = androidx.collection.LruCache<Uri, DominantColors>(64)
@@ -65,7 +65,7 @@ fun rememberDominantColors(uri: Uri?): DominantColors {
                 val request = ImageRequest.Builder(appContext)
                     .data(uri)
                     .allowHardware(enable = false)
-                    .size(256)
+                    .size(128)
                     .build()
 
                 val result = loader.execute(request)

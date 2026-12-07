@@ -11,17 +11,16 @@ import android.os.Build
 import android.view.SurfaceView
 import android.view.WindowManager
 import android.widget.Toast
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -119,6 +118,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.ReadOnlyComposable
@@ -143,19 +143,20 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -184,8 +185,16 @@ private val MxBlue: Color
     @ReadOnlyComposable
     get() = MaterialTheme.colorScheme.primary
 
-private val MxRed = Color(0xFFFF3B30)              // Volume boost (>100%) & mute alert
-private val MxWhite = Color(0xFFFFFFFF)            // Sharp white icons and text for video overlay
+private val MxRed: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = MaterialTheme.colorScheme.error
+
+private val MxWhite: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = MaterialTheme.colorScheme.onSurface
+
 private val MxSubtext: Color
     @Composable
     @ReadOnlyComposable
@@ -194,10 +203,17 @@ private val MxSubtext: Color
 private val MxDialogBg: Color
     @Composable
     @ReadOnlyComposable
-    get() = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.95f)
+    get() = MaterialTheme.colorScheme.surfaceContainerHigh
 
-private val MxHudBg = Color(0xDC000000)            // Video player gesture HUD overlay background
-private val MxRippleBg = Color(0xBF000000)         // Double-tap seek ripple background
+private val MxHudBg: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.90f)
+
+private val MxRippleBg: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = MaterialTheme.colorScheme.scrim.copy(alpha = 0.75f)
 
 private val MxPillBg: Color
     @Composable
@@ -384,31 +400,52 @@ fun VideoPlayerScreen(
     // Repeat Mode (Off, One, All)
     var repeatMode by remember { mutableStateOf(if (uiState.isRepeatOne) RepeatMode.ONE else RepeatMode.OFF) }
 
-    // Back handling
-    BackHandler(enabled = onBack != null && !isInPipMode) {
-        when {
-            showDecoderDialog -> showDecoderDialog = false
-            showAudioTracksDialog -> showAudioTracksDialog = false
-            showAudioDelayDialog -> showAudioDelayDialog = false
-            showSubtitleTracksDialog -> showSubtitleTracksDialog = false
-            showSubtitleDelayDialog -> showSubtitleDelayDialog = false
-            showSubtitleAppearanceDialog -> showSubtitleAppearanceDialog = false
-            showSpeedDialog -> showSpeedDialog = false
-            showAspectRatioDialog -> showAspectRatioDialog = false
-            showSleepTimerDialog -> showSleepTimerDialog = false
-            showAbRepeatDialog -> showAbRepeatDialog = false
-            showPropertiesDialog -> showPropertiesDialog = false
-            showPlaylistDialog -> showPlaylistDialog = false
-            showChaptersDialog -> showChaptersDialog = false
-            showPictureAdjustDialog -> showPictureAdjustDialog = false
-            showOverflowMenu -> showOverflowMenu = false
-            isScreenLocked -> {
-                showUnlockPrompt = true
-                unlockPromptTrigger++
+    val hasOpenOverlayOrLock = showDecoderDialog ||
+        showAudioTracksDialog ||
+        showAudioDelayDialog ||
+        showSubtitleTracksDialog ||
+        showSubtitleDelayDialog ||
+        showSubtitleAppearanceDialog ||
+        showSpeedDialog ||
+        showAspectRatioDialog ||
+        showSleepTimerDialog ||
+        showAbRepeatDialog ||
+        showPropertiesDialog ||
+        showPlaylistDialog ||
+        showChaptersDialog ||
+        showPictureAdjustDialog ||
+        showOverflowMenu ||
+        isScreenLocked
+
+    // Back handling: close inner dialogs or show unlock prompt; yield to host NavigationBackHandler / system back otherwise
+    val playerOverlayBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+    NavigationBackHandler(
+        state = playerOverlayBackState,
+        isBackEnabled = !isInPipMode && hasOpenOverlayOrLock,
+        onBackCompleted = {
+            when {
+                showDecoderDialog -> showDecoderDialog = false
+                showAudioTracksDialog -> showAudioTracksDialog = false
+                showAudioDelayDialog -> showAudioDelayDialog = false
+                showSubtitleTracksDialog -> showSubtitleTracksDialog = false
+                showSubtitleDelayDialog -> showSubtitleDelayDialog = false
+                showSubtitleAppearanceDialog -> showSubtitleAppearanceDialog = false
+                showSpeedDialog -> showSpeedDialog = false
+                showAspectRatioDialog -> showAspectRatioDialog = false
+                showSleepTimerDialog -> showSleepTimerDialog = false
+                showAbRepeatDialog -> showAbRepeatDialog = false
+                showPropertiesDialog -> showPropertiesDialog = false
+                showPlaylistDialog -> showPlaylistDialog = false
+                showChaptersDialog -> showChaptersDialog = false
+                showPictureAdjustDialog -> showPictureAdjustDialog = false
+                showOverflowMenu -> showOverflowMenu = false
+                isScreenLocked -> {
+                    showUnlockPrompt = true
+                    unlockPromptTrigger++
+                }
             }
-            else -> onBack?.invoke()
         }
-    }
+    )
 
     // Time Display Toggle: Elapsed/Total vs Elapsed/Remaining
     var showRemainingTime by remember { mutableStateOf(false) }
@@ -725,10 +762,12 @@ fun VideoPlayerScreen(
         }
     }
 
+    val reducedMotion = rememberPlayerReducedMotion()
+    CompositionLocalProvider(LocalPlayerReducedMotion provides reducedMotion) {
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(MaterialTheme.colorScheme.scrim)
     ) {
         // 1. OpenGL ES Video Surface Canvas
         val zoomModifier = if (zoomScale > 1.01f || panOffset != Offset.Zero) {
@@ -925,10 +964,12 @@ fun VideoPlayerScreen(
             }
 
             // 13. MX Player Child Lock Floating Button & Notification (Auto-hides after 3.5s, reappears on touch)
+            val lockHaptic = LocalHapticFeedback.current
             VideoChildLockOverlay(
                 isScreenLocked = isScreenLocked,
                 showUnlockPrompt = showUnlockPrompt,
                 onUnlock = {
+                    lockHaptic.performHapticFeedback(HapticFeedbackType.Confirm)
                     isScreenLocked = false
                     showUnlockPrompt = false
                     unlockPromptTrigger = 0
@@ -937,6 +978,7 @@ fun VideoPlayerScreen(
                 }
             )
         }
+    }
     }
 
     // ========================================================================
@@ -1201,6 +1243,11 @@ private fun VideoGestureLayer(
     var lastTapX by remember { mutableFloatStateOf(0f) }
     var holdSpeedJob by remember { mutableStateOf<Job?>(null) }
     var isHoldingForSpeed by remember { mutableStateOf(false) }
+    val seekRippleFadeSpec = if (LocalPlayerReducedMotion.current) {
+        snap<Float>()
+    } else {
+        MaterialTheme.motionScheme.defaultEffectsSpec()
+    }
 
     Box(
         modifier = Modifier
@@ -1216,6 +1263,8 @@ private fun VideoGestureLayer(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val startX = down.position.x
                     val startY = down.position.y
+                    val edgeGuardPx = 28.dp.toPx()
+                    val isSystemEdgeSwipe = startX < edgeGuardPx || startX > size.width - edgeGuardPx
                     var isDrag = false
                     var dragDirection = 0 // 1 = seek, 2 = brightness/volume
                     var seekStartX = 0f
@@ -1225,7 +1274,7 @@ private fun VideoGestureLayer(
                     var lastPinchDist = 0f
                     val maxSystemVol = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
 
-                    if (!isScreenLocked && viewModel.uiState.value.isPlaying && hold2xSpeedEnabled) {
+                    if (!isSystemEdgeSwipe && !isScreenLocked && viewModel.uiState.value.isPlaying && hold2xSpeedEnabled) {
                         holdSpeedJob?.cancel()
                         holdSpeedJob = scope.launch {
                             delay(450L)
@@ -1287,7 +1336,7 @@ private fun VideoGestureLayer(
                                 val totalDx = change.position.x - startX
                                 val totalDy = change.position.y - startY
 
-                                if (!isDrag && (abs(totalDx) > 24f || abs(totalDy) > 24f)) {
+                                if (!isSystemEdgeSwipe && !isDrag && (abs(totalDx) > 24f || abs(totalDy) > 24f)) {
                                     isDrag = true
                                     holdSpeedJob?.cancel()
                                     if (isHoldingForSpeed) {
@@ -1379,14 +1428,14 @@ private fun VideoGestureLayer(
                                                     viewModel.seekRelative(-seekDelta)
                                                     scope.launch {
                                                         leftRippleAlpha.snapTo(0.85f)
-                                                        leftRippleAlpha.animateTo(0f, tween(500))
+                                                        leftRippleAlpha.animateTo(0f, seekRippleFadeSpec)
                                                     }
                                                 }
                                                 startX > third * 2f -> {
                                                     viewModel.seekRelative(seekDelta)
                                                     scope.launch {
                                                         rightRippleAlpha.snapTo(0.85f)
-                                                        rightRippleAlpha.animateTo(0f, tween(500))
+                                                        rightRippleAlpha.animateTo(0f, seekRippleFadeSpec)
                                                     }
                                                 }
                                                 else -> {
@@ -1512,47 +1561,75 @@ private fun VideoScrubHud(
     modifier: Modifier = Modifier
 ) {
     val progress by progressFlow.collectAsStateWithLifecycle()
-    if (!progress.isScrubbing) return
+    var lastScrubPreview by remember { mutableStateOf(0.0) }
+    var lastScrubDelta by remember { mutableStateOf(0.0) }
+    var lastDuration by remember { mutableStateOf(1.0) }
+    if (progress.isScrubbing) {
+        lastScrubPreview = progress.scrubPreviewSeconds
+        lastScrubDelta = progress.scrubDeltaSeconds
+        lastDuration = progress.durationSeconds.coerceAtLeast(1.0)
+    }
 
-    Surface(
-        color = MxHudBg,
-        shape = RoundedCornerShape(10.dp),
+    val isReducedMotion = LocalPlayerReducedMotion.current
+    AnimatedVisibility(
+        visible = progress.isScrubbing,
+        enter = if (isReducedMotion) {
+            playerReducedMotionFadeIn()
+        } else {
+            fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleIn(initialScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+        },
+        exit = if (isReducedMotion) {
+            playerReducedMotionFadeOut()
+        } else {
+            fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                scaleOut(targetScale = 0.94f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+        },
         modifier = modifier.padding(16.dp)
     ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
+        val displayPreview = if (progress.isScrubbing) progress.scrubPreviewSeconds else lastScrubPreview
+        val displayDelta = if (progress.isScrubbing) progress.scrubDeltaSeconds else lastScrubDelta
+        val displayDuration = if (progress.isScrubbing) progress.durationSeconds.coerceAtLeast(1.0) else lastDuration
+
+        Surface(
+            color = MxHudBg,
+            shape = RoundedCornerShape(10.dp)
         ) {
-            val showHours = progress.durationSeconds >= 3600.0
-            Text(
-                text = formatTimestamp(progress.scrubPreviewSeconds, forceHours = showHours),
-                color = MxWhite,
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            val sign = if (progress.scrubDeltaSeconds >= 0) "+" else "-"
-            Text(
-                text = "[$sign${formatDelta(abs(progress.scrubDeltaSeconds))}]",
-                color = MxBlue,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(modifier = Modifier.height(10.dp))
-            val scrubFraction = (progress.scrubPreviewSeconds / progress.durationSeconds.coerceAtLeast(1.0)).coerceIn(0.0, 1.0).toFloat()
-            Box(
-                modifier = Modifier
-                    .width(160.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(Color(0x40FFFFFF))
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp)
             ) {
+                val showHours = displayDuration >= 3600.0
+                Text(
+                    text = formatTimestamp(displayPreview, forceHours = showHours),
+                    color = MxWhite,
+                    fontSize = 26.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                val sign = if (displayDelta >= 0) "+" else "-"
+                Text(
+                    text = "[$sign${formatDelta(abs(displayDelta))}]",
+                    color = MxBlue,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+                val scrubFraction = (displayPreview / displayDuration).coerceIn(0.0, 1.0).toFloat()
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(fraction = scrubFraction)
-                        .background(MxBlue)
-                )
+                        .width(160.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHighest)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(fraction = scrubFraction)
+                            .background(MxBlue)
+                    )
+                }
             }
         }
     }
@@ -1568,11 +1645,25 @@ private fun VideoVerticalGestureHuds(
         lastActiveHud = verticalHud
     }
 
+    val isReducedMotion = LocalPlayerReducedMotion.current
+    val hudEffectsIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val hudEffectsOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val hudSpatialIn = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+    val hudSpatialOut = MaterialTheme.motionScheme.fastSpatialSpec<Float>()
+
     Box(modifier = modifier) {
         AnimatedVisibility(
             visible = verticalHud != null,
-            enter = fadeIn(tween(140)) + scaleIn(initialScale = 0.90f, animationSpec = tween(140)),
-            exit = fadeOut(tween(260)) + scaleOut(targetScale = 0.92f, animationSpec = tween(260)),
+            enter = if (isReducedMotion) {
+                playerReducedMotionFadeIn()
+            } else {
+                fadeIn(hudEffectsIn) + scaleIn(initialScale = 0.90f, animationSpec = hudSpatialIn)
+            },
+            exit = if (isReducedMotion) {
+                playerReducedMotionFadeOut()
+            } else {
+                fadeOut(hudEffectsOut) + scaleOut(targetScale = 0.92f, animationSpec = hudSpatialOut)
+            },
             modifier = Modifier.align(Alignment.Center)
         ) {
             val activeHud = verticalHud ?: lastActiveHud
@@ -1581,8 +1672,12 @@ private fun VideoVerticalGestureHuds(
                     targetState = activeHud,
                     contentKey = { it::class },
                     transitionSpec = {
-                        (fadeIn(tween(120)) + scaleIn(initialScale = 0.92f, animationSpec = tween(120)))
-                            .togetherWith(fadeOut(tween(100)) + scaleOut(targetScale = 0.92f, animationSpec = tween(100)))
+                        if (isReducedMotion) {
+                            playerReducedMotionFadeTransform()
+                        } else {
+                            (fadeIn(hudEffectsIn) + scaleIn(initialScale = 0.92f, animationSpec = hudSpatialIn))
+                                .togetherWith(fadeOut(hudEffectsOut) + scaleOut(targetScale = 0.92f, animationSpec = hudSpatialOut))
+                        }
                     },
                     label = "centerGestureHudSwitch"
                 ) { hud ->
@@ -1590,10 +1685,7 @@ private fun VideoVerticalGestureHuds(
                         is VerticalGestureHud.Brightness -> {
                             val animatedFraction by animateFloatAsState(
                                 targetValue = (hud.percent / 100f).coerceIn(0f, 1f),
-                                animationSpec = spring(
-                                    stiffness = Spring.StiffnessMediumLow,
-                                    dampingRatio = Spring.DampingRatioNoBouncy
-                                ),
+                                animationSpec = if (isReducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
                                 label = "brightnessVerticalSlider"
                             )
                             VerticalGestureSliderPill(
@@ -1608,19 +1700,15 @@ private fun VideoVerticalGestureHuds(
                         is VerticalGestureHud.Volume -> {
                             val animatedFraction by animateFloatAsState(
                                 targetValue = (hud.percent / 200f).coerceIn(0f, 1f),
-                                animationSpec = spring(
-                                    stiffness = Spring.StiffnessMediumLow,
-                                    dampingRatio = Spring.DampingRatioNoBouncy
-                                ),
+                                animationSpec = if (isReducedMotion) snap() else MaterialTheme.motionScheme.fastSpatialSpec(),
                                 label = "volumeVerticalSlider"
                             )
-                            val accentColor by animateColorAsState(
+                            val accentColor by animatePlayerColorAsState(
                                 targetValue = when {
                                     hud.isSoftwareBoosted -> MxRed
                                     hud.percent == 0 -> MxRed
                                     else -> MxBlue
                                 },
-                                animationSpec = tween(160),
                                 label = "volumeAccentColor"
                             )
                             val volumeIcon = when {
@@ -1660,29 +1748,56 @@ private fun VideoStatusHuds(
     showZoomHud: Boolean,
     zoomScale: Float
 ) {
+    val isReducedMotion = LocalPlayerReducedMotion.current
+    var lastAspectHudText by remember { mutableStateOf(aspectHudText) }
+    if (showAspectHud && aspectHudText.isNotBlank()) {
+        lastAspectHudText = aspectHudText
+    }
+    var lastZoomScale by remember { mutableFloatStateOf(zoomScale) }
+    if (showZoomHud) {
+        lastZoomScale = zoomScale
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        if ((isBuffering || (!hasMediaLoaded && !hasPlaybackFailed)) && !isScrubbing && errorMessage == null) {
+        AnimatedVisibility(
+            visible = (isBuffering || (!hasMediaLoaded && !hasPlaybackFailed)) && !isScrubbing && errorMessage == null,
+            enter = if (isReducedMotion) playerReducedMotionFadeIn() else fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()),
+            exit = if (isReducedMotion) playerReducedMotionFadeOut() else fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()),
+            modifier = Modifier.align(Alignment.Center)
+        ) {
             CircularProgressIndicator(
                 color = MxBlue,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(44.dp),
+                modifier = Modifier.size(44.dp),
                 strokeWidth = 3.5.dp
             )
         }
 
-        if (isFastForwarding) {
+        AnimatedVisibility(
+            visible = isFastForwarding,
+            enter = if (isReducedMotion) {
+                playerReducedMotionFadeIn()
+            } else {
+                fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { -it }
+            },
+            exit = if (isReducedMotion) {
+                playerReducedMotionFadeOut()
+            } else {
+                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec()) { -it }
+            },
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Horizontal + WindowInsetsSides.Top
+                    )
+                )
+                .padding(top = 18.dp)
+        ) {
             Surface(
                 color = MxHudBg,
-                shape = RoundedCornerShape(20.dp),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .windowInsetsPadding(
-                        WindowInsets.safeDrawing.only(
-                            WindowInsetsSides.Horizontal + WindowInsetsSides.Top
-                        )
-                    )
-                    .padding(top = 18.dp)
+                shape = RoundedCornerShape(20.dp)
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1705,16 +1820,30 @@ private fun VideoStatusHuds(
             }
         }
 
-        if (showAspectHud) {
+        AnimatedVisibility(
+            visible = showAspectHud,
+            enter = if (isReducedMotion) {
+                playerReducedMotionFadeIn()
+            } else {
+                fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    scaleIn(initialScale = 0.90f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+            },
+            exit = if (isReducedMotion) {
+                playerReducedMotionFadeOut()
+            } else {
+                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+            },
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(16.dp)
+        ) {
             Surface(
                 color = MxHudBg,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(16.dp)
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = aspectHudText,
+                    text = if (showAspectHud) aspectHudText else lastAspectHudText,
                     color = MxWhite,
                     fontWeight = FontWeight.Medium,
                     fontSize = 15.sp,
@@ -1723,16 +1852,31 @@ private fun VideoStatusHuds(
             }
         }
 
-        if (showZoomHud) {
+        AnimatedVisibility(
+            visible = showZoomHud,
+            enter = if (isReducedMotion) {
+                playerReducedMotionFadeIn()
+            } else {
+                fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    scaleIn(initialScale = 0.90f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+            },
+            exit = if (isReducedMotion) {
+                playerReducedMotionFadeOut()
+            } else {
+                fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                    scaleOut(targetScale = 0.92f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+            },
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(16.dp)
+        ) {
+            val activeZoom = if (showZoomHud) zoomScale else lastZoomScale
             Surface(
                 color = MxHudBg,
-                shape = RoundedCornerShape(8.dp),
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .padding(16.dp)
+                shape = RoundedCornerShape(8.dp)
             ) {
                 Text(
-                    text = "${(zoomScale * 100f).roundToInt()}%",
+                    text = "${(activeZoom * 100f).roundToInt()}%",
                     color = MxWhite,
                     fontWeight = FontWeight.Bold,
                     fontSize = 16.sp,
@@ -1760,6 +1904,8 @@ private fun VideoChildLockOverlay(
             )
             .padding(start = 18.dp, top = 16.dp, end = 18.dp)
     ) {
+        val isReducedMotion = LocalPlayerReducedMotion.current
+        val unlockInteractionSource = remember { MutableInteractionSource() }
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -1769,16 +1915,28 @@ private fun VideoChildLockOverlay(
         ) {
             AnimatedVisibility(
                 visible = showUnlockPrompt,
-                enter = fadeIn(tween(150)) + scaleIn(initialScale = 0.85f, animationSpec = tween(150)),
-                exit = fadeOut(tween(200)) + scaleOut(targetScale = 0.85f, animationSpec = tween(200))
+                enter = if (isReducedMotion) {
+                    playerReducedMotionFadeIn()
+                } else {
+                    fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                        scaleIn(initialScale = 0.85f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+                },
+                exit = if (isReducedMotion) {
+                    playerReducedMotionFadeOut()
+                } else {
+                    fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                        scaleOut(targetScale = 0.85f, animationSpec = MaterialTheme.motionScheme.fastSpatialSpec())
+                }
             ) {
                 Surface(
                     onClick = onUnlock,
+                    interactionSource = unlockInteractionSource,
                     shape = CircleShape,
-                    color = Color(0xCC111111),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f),
                     border = BorderStroke(1.5.dp, MxBlue),
-                    shadowElevation = 8.dp,
-                    modifier = Modifier.size(52.dp)
+                    modifier = Modifier
+                        .size(52.dp)
+                        .playerExpressivePressScale(unlockInteractionSource, pressedScale = 0.90f)
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
@@ -1797,14 +1955,23 @@ private fun VideoChildLockOverlay(
             ) {
                 androidx.compose.animation.AnimatedVisibility(
                     visible = showUnlockPrompt,
-                    enter = fadeIn(tween(150)) + slideInVertically(tween(150)) { -it },
-                    exit = fadeOut(tween(200)) + slideOutVertically(tween(200)) { -it }
+                    enter = if (isReducedMotion) {
+                        playerReducedMotionFadeIn()
+                    } else {
+                        fadeIn(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            slideInVertically(MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()) { -it }
+                    },
+                    exit = if (isReducedMotion) {
+                        playerReducedMotionFadeOut()
+                    } else {
+                        fadeOut(MaterialTheme.motionScheme.fastEffectsSpec()) +
+                            slideOutVertically(MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()) { -it }
+                    }
                 ) {
                     Surface(
-                        color = Color(0xEE1A1A1A),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f),
                         shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, Color(0x33FFFFFF)),
-                        shadowElevation = 6.dp
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -1902,17 +2069,22 @@ private fun BkmVideoTimelineRow(
                         .height(3.dp)
                         .padding(horizontal = 6.dp)
                         .clip(RoundedCornerShape(1.5.dp))
-                        .background(Color(0x55FFFFFF))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.35f))
                 )
             }
 
+            val timelineHaptic = LocalHapticFeedback.current
             Slider(
                 value = sliderValue,
                 onValueChange = { targetSec ->
+                    if (!isSliderTouchActive) {
+                        timelineHaptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    }
                     isSliderTouchActive = true
                     onSliderScrubChange(targetSec.toDouble())
                 },
                 onValueChangeFinished = {
+                    timelineHaptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
                     isSliderTouchActive = false
                     currentOnSliderScrubEnd()
                 },
@@ -1920,7 +2092,7 @@ private fun BkmVideoTimelineRow(
                 colors = SliderDefaults.colors(
                     thumbColor = MxBlue,
                     activeTrackColor = MxBlue,
-                    inactiveTrackColor = Color(0x33FFFFFF)
+                    inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
@@ -2000,10 +2172,15 @@ private fun BkmPlayerControlsOverlay(
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
 
+    val isReducedMotion = LocalPlayerReducedMotion.current
+    val slideSpec = MaterialTheme.motionScheme.fastSpatialSpec<IntOffset>()
+    val fadeEffectsIn = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+    val fadeEffectsOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+
     AnimatedVisibility(
         visible = isVisible,
-        enter = fadeIn(tween(180)),
-        exit = fadeOut(tween(180)),
+        enter = if (isReducedMotion) playerReducedMotionFadeIn() else fadeIn(fadeEffectsIn),
+        exit = if (isReducedMotion) playerReducedMotionFadeOut() else fadeOut(fadeEffectsOut),
         modifier = Modifier.fillMaxSize()
     ) {
         Box(modifier = Modifier.fillMaxSize()) {
@@ -2036,9 +2213,12 @@ private fun BkmPlayerControlsOverlay(
                 onResetZoom = onResetZoom,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .animateEnterExit(
-                        enter = slideInVertically(tween(180)) { -it },
-                        exit = slideOutVertically(tween(180)) { -it }
+                    .then(
+                        if (isReducedMotion) Modifier
+                        else Modifier.animateEnterExit(
+                            enter = slideInVertically(slideSpec) { -it },
+                            exit = slideOutVertically(slideSpec) { -it }
+                        )
                     )
             )
 
@@ -2066,9 +2246,12 @@ private fun BkmPlayerControlsOverlay(
                     onSliderScrubEnd = onSliderScrubEnd,
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .animateEnterExit(
-                            enter = slideInVertically(tween(180)) { it },
-                            exit = slideOutVertically(tween(180)) { it }
+                        .then(
+                            if (isReducedMotion) Modifier
+                            else Modifier.animateEnterExit(
+                                enter = slideInVertically(slideSpec) { it },
+                                exit = slideOutVertically(slideSpec) { it }
+                            )
                         )
                 )
             }
@@ -2112,9 +2295,9 @@ private fun BkmPlayerTopBar(
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        Color(0xD9000000),
-                        Color(0x99000000),
-                        Color(0x40000000),
+                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.85f),
+                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.60f),
+                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f),
                         Color.Transparent
                     )
                 )
@@ -2135,14 +2318,20 @@ private fun BkmPlayerTopBar(
                 bottom = 4.dp
             )
     ) {
+        val showExtendedTopBarActions = isLandscape || screenWidthDp >= 600
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (isLandscape) 8.dp else 4.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             if (onBack != null) {
+                val backInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = onBack,
-                    modifier = Modifier.size(40.dp)
+                    interactionSource = backInteraction,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .playerExpressivePressScale(backInteraction, pressedScale = 0.88f)
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -2162,17 +2351,24 @@ private fun BkmPlayerTopBar(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
-                    .padding(horizontal = 6.dp)
+                    .padding(horizontal = 4.dp)
             )
 
+            val decoderInteraction = remember { MutableInteractionSource() }
+            val decoderCorner by rememberPlayerExpressivePressCornerRadius(
+                interactionSource = decoderInteraction,
+                defaultRadius = 4.dp,
+                pressedRadius = 10.dp
+            )
             Surface(
                 onClick = onOpenDecoderDialog,
-                shape = RoundedCornerShape(4.dp),
+                interactionSource = decoderInteraction,
+                shape = RoundedCornerShape(decoderCorner),
                 color = MxPillBg,
-                border = BorderStroke(1.dp, Color(0x80FFFFFF)),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                 modifier = Modifier
                     .height(28.dp)
-                    .padding(end = 4.dp)
+                    .playerExpressivePressScale(decoderInteraction, pressedScale = 0.92f)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2187,34 +2383,58 @@ private fun BkmPlayerTopBar(
                 }
             }
 
+            val audioInteraction = remember { MutableInteractionSource() }
+            val audioTint by animatePlayerColorAsState(
+                targetValue = if (uiState.audioTracks.size > 1 || uiState.isNightModeAudio) MxBlue else MxWhite,
+                label = "playerAudioIconTint"
+            )
             IconButton(
                 onClick = onOpenAudioDialog,
-                modifier = Modifier.size(38.dp)
+                interactionSource = audioInteraction,
+                modifier = Modifier
+                    .size(40.dp)
+                    .playerExpressivePressScale(audioInteraction, pressedScale = 0.88f)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Audiotrack,
                     contentDescription = "Audio Tracks",
-                    tint = if (uiState.audioTracks.size > 1 || uiState.isNightModeAudio) MxBlue else MxWhite,
+                    tint = audioTint,
                     modifier = Modifier.size(22.dp)
                 )
             }
 
+            val subtitleInteraction = remember { MutableInteractionSource() }
+            val subtitleTint by animatePlayerColorAsState(
+                targetValue = if (uiState.selectedSubtitleTrackId != null) MxBlue else MxWhite,
+                label = "playerSubtitleIconTint"
+            )
             IconButton(
                 onClick = onOpenSubtitleDialog,
-                modifier = Modifier.size(38.dp)
+                interactionSource = subtitleInteraction,
+                modifier = Modifier
+                    .size(40.dp)
+                    .playerExpressivePressScale(subtitleInteraction, pressedScale = 0.88f)
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Subtitles,
                     contentDescription = "Subtitles",
-                    tint = if (uiState.selectedSubtitleTrackId != null) MxBlue else MxWhite,
+                    tint = subtitleTint,
                     modifier = Modifier.size(22.dp)
                 )
             }
 
-            if (isLandscape || screenWidthDp >= 360) {
+            if (showExtendedTopBarActions) {
+                val orientationInteraction = remember { MutableInteractionSource() }
+                val orientationTint by animatePlayerColorAsState(
+                    targetValue = if (orientationMode == OrientationMode.SENSOR) MxBlue else MxWhite,
+                    label = "playerOrientationTint"
+                )
                 IconButton(
                     onClick = onCycleOrientation,
-                    modifier = Modifier.size(36.dp)
+                    interactionSource = orientationInteraction,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .playerExpressivePressScale(orientationInteraction, pressedScale = 0.88f)
                 ) {
                     Icon(
                         imageVector = when (orientationMode) {
@@ -2223,15 +2443,19 @@ private fun BkmPlayerTopBar(
                             OrientationMode.SENSOR -> Icons.Rounded.ScreenRotation
                         },
                         contentDescription = "Orientation",
-                        tint = if (orientationMode == OrientationMode.SENSOR) MxBlue else MxWhite,
+                        tint = orientationTint,
                         modifier = Modifier.size(20.dp)
                     )
                 }
 
                 if (onEnterPip != null) {
+                    val pipInteraction = remember { MutableInteractionSource() }
                     IconButton(
                         onClick = onEnterPip,
-                        modifier = Modifier.size(36.dp)
+                        interactionSource = pipInteraction,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .playerExpressivePressScale(pipInteraction, pressedScale = 0.88f)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PictureInPictureAlt,
@@ -2244,9 +2468,13 @@ private fun BkmPlayerTopBar(
             }
 
             Box {
+                val moreInteraction = remember { MutableInteractionSource() }
                 IconButton(
                     onClick = { onMoreDropdownChange(true) },
-                    modifier = Modifier.size(38.dp)
+                    interactionSource = moreInteraction,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .playerExpressivePressScale(moreInteraction, pressedScale = 0.88f)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
@@ -2261,6 +2489,18 @@ private fun BkmPlayerTopBar(
                     onDismissRequest = { onMoreDropdownChange(false) },
                     uiState = uiState,
                     sleepTimerMinutes = sleepTimerMinutes,
+                    showCompactTopBarActions = !showExtendedTopBarActions,
+                    orientationMode = orientationMode,
+                    onCycleOrientation = {
+                        onMoreDropdownChange(false)
+                        onCycleOrientation()
+                    },
+                    onEnterPip = onEnterPip?.let { pipAction ->
+                        {
+                            onMoreDropdownChange(false)
+                            pipAction()
+                        }
+                    },
                     onOpenChaptersDialog = {
                         onMoreDropdownChange(false)
                         onOpenChaptersDialog()
@@ -2343,7 +2583,7 @@ private fun BkmActiveStatusChipsRow(
                 onClick = onOpenPlaylistDialog,
                 shape = RoundedCornerShape(10.dp),
                 color = MxPillBg,
-                border = BorderStroke(1.dp, Color(0x44FFFFFF))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2372,7 +2612,7 @@ private fun BkmActiveStatusChipsRow(
                 onClick = onOpenChaptersDialog,
                 shape = RoundedCornerShape(10.dp),
                 color = MxPillBg,
-                border = BorderStroke(1.dp, Color(0x44FFFFFF))
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -2483,9 +2723,9 @@ private fun BkmPlayerBottomBar(
                 Brush.verticalGradient(
                     listOf(
                         Color.Transparent,
-                        Color(0x40000000),
-                        Color(0x99000000),
-                        Color(0xD9000000)
+                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.25f),
+                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.60f),
+                        MaterialTheme.colorScheme.scrim.copy(alpha = 0.85f)
                     )
                 )
             )
@@ -2591,7 +2831,7 @@ private fun BkmPortraitBottomControls(
             Icon(
                 imageVector = Icons.Rounded.SkipPrevious,
                 contentDescription = "Previous",
-                tint = if (hasPrevious) MxWhite else Color(0x44FFFFFF),
+                tint = if (hasPrevious) MxWhite else MxWhite.copy(alpha = 0.32f),
                 modifier = Modifier.size(28.dp)
             )
         }
@@ -2612,13 +2852,21 @@ private fun BkmPortraitBottomControls(
 
         Spacer(modifier = Modifier.width(14.dp))
 
+        val playInteraction = remember { MutableInteractionSource() }
+        val playCorner by rememberPlayerExpressivePressCornerRadius(
+            interactionSource = playInteraction,
+            defaultRadius = 31.dp,
+            pressedRadius = 20.dp
+        )
         Surface(
             onClick = onTogglePlayPause,
-            shape = CircleShape,
-            color = MxBlue.copy(alpha = 0.25f),
+            interactionSource = playInteraction,
+            shape = RoundedCornerShape(playCorner),
+            color = MaterialTheme.colorScheme.primaryContainer,
             border = BorderStroke(1.5.dp, MxBlue),
-            shadowElevation = 4.dp,
-            modifier = Modifier.size(62.dp)
+            modifier = Modifier
+                .size(62.dp)
+                .playerExpressivePressScale(playInteraction, pressedScale = 0.90f)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -2627,7 +2875,7 @@ private fun BkmPortraitBottomControls(
                 Icon(
                     imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                     contentDescription = if (isPlaying) "Pause" else "Play",
-                    tint = MxWhite,
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(36.dp)
                 )
             }
@@ -2657,13 +2905,44 @@ private fun BkmPortraitBottomControls(
             Icon(
                 imageVector = Icons.Rounded.SkipNext,
                 contentDescription = "Next",
-                tint = if (hasNext) MxWhite else Color(0x44FFFFFF),
+                tint = if (hasNext) MxWhite else MxWhite.copy(alpha = 0.32f),
                 modifier = Modifier.size(28.dp)
             )
         }
     }
 
     Spacer(modifier = Modifier.height(4.dp))
+
+    val bottomHaptic = LocalHapticFeedback.current
+    val speedActive = playbackSpeed != 1.0
+    val speedInteraction = remember { MutableInteractionSource() }
+    val speedCorner by rememberPlayerExpressivePressCornerRadius(
+        interactionSource = speedInteraction,
+        defaultRadius = 12.dp,
+        pressedRadius = 18.dp
+    )
+    val speedBg by animatePlayerColorAsState(
+        targetValue = if (speedActive) MaterialTheme.colorScheme.primaryContainer else MxPillBg,
+        label = "portraitSpeedBg"
+    )
+    val speedBorder by animatePlayerColorAsState(
+        targetValue = if (speedActive) MxBlue else MaterialTheme.colorScheme.outlineVariant,
+        label = "portraitSpeedBorder"
+    )
+    val speedTextColor by animatePlayerColorAsState(
+        targetValue = if (speedActive) MaterialTheme.colorScheme.onPrimaryContainer else MxWhite,
+        label = "portraitSpeedText"
+    )
+    val repeatTint by animatePlayerColorAsState(
+        targetValue = if (repeatMode != RepeatMode.OFF) MxBlue else MxWhite.copy(alpha = 0.48f),
+        label = "portraitRepeatTint"
+    )
+    val resizeInteraction = remember { MutableInteractionSource() }
+    val resizeCorner by rememberPlayerExpressivePressCornerRadius(
+        interactionSource = resizeInteraction,
+        defaultRadius = 12.dp,
+        pressedRadius = 18.dp
+    )
 
     Row(
         modifier = Modifier
@@ -2673,7 +2952,10 @@ private fun BkmPortraitBottomControls(
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         IconButton(
-            onClick = onLockScreen,
+            onClick = {
+                bottomHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onLockScreen()
+            },
             modifier = Modifier.size(36.dp)
         ) {
             Icon(
@@ -2686,10 +2968,13 @@ private fun BkmPortraitBottomControls(
 
         Surface(
             onClick = onOpenSpeedDialog,
-            shape = RoundedCornerShape(12.dp),
-            color = if (playbackSpeed != 1.0) MxBlue.copy(alpha = 0.3f) else MxPillBg,
-            border = BorderStroke(1.dp, if (playbackSpeed != 1.0) MxBlue else Color(0x66FFFFFF)),
-            modifier = Modifier.height(28.dp)
+            interactionSource = speedInteraction,
+            shape = RoundedCornerShape(speedCorner),
+            color = speedBg,
+            border = BorderStroke(1.dp, speedBorder),
+            modifier = Modifier
+                .height(28.dp)
+                .playerExpressivePressScale(speedInteraction, pressedScale = 0.92f)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -2699,13 +2984,16 @@ private fun BkmPortraitBottomControls(
                     text = formatSpeed(playbackSpeed),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = if (playbackSpeed != 1.0) MxBlue else MxWhite
+                    color = speedTextColor
                 )
             }
         }
 
         IconButton(
-            onClick = onToggleRepeat,
+            onClick = {
+                bottomHaptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                onToggleRepeat()
+            },
             modifier = Modifier.size(36.dp)
         ) {
             Icon(
@@ -2715,17 +3003,20 @@ private fun BkmPortraitBottomControls(
                     RepeatMode.OFF -> Icons.Rounded.Repeat
                 },
                 contentDescription = "Repeat",
-                tint = if (repeatMode != RepeatMode.OFF) MxBlue else Color(0x77FFFFFF),
+                tint = repeatTint,
                 modifier = Modifier.size(20.dp)
             )
         }
 
         Surface(
             onClick = onCycleResizeMode,
-            shape = RoundedCornerShape(12.dp),
+            interactionSource = resizeInteraction,
+            shape = RoundedCornerShape(resizeCorner),
             color = MxPillBg,
-            border = BorderStroke(1.dp, Color(0x66FFFFFF)),
-            modifier = Modifier.height(28.dp)
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = Modifier
+                .height(28.dp)
+                .playerExpressivePressScale(resizeInteraction, pressedScale = 0.92f)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
@@ -2773,6 +3064,11 @@ private fun BkmLandscapeBottomControls(
     onCycleResizeMode: () -> Unit,
     onToggleFullscreen: () -> Unit
 ) {
+    val landscapeHaptic = LocalHapticFeedback.current
+    val repeatTint by animatePlayerColorAsState(
+        targetValue = if (repeatMode != RepeatMode.OFF) MxBlue else MxWhite.copy(alpha = 0.48f),
+        label = "landscapeRepeatTint"
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -2782,10 +3078,13 @@ private fun BkmLandscapeBottomControls(
         Row(
             modifier = Modifier.align(Alignment.CenterStart),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             IconButton(
-                onClick = onLockScreen,
+                onClick = {
+                    landscapeHaptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLockScreen()
+                },
                 modifier = Modifier.size(38.dp)
             ) {
                 Icon(
@@ -2797,7 +3096,10 @@ private fun BkmLandscapeBottomControls(
             }
 
             IconButton(
-                onClick = onToggleRepeat,
+                onClick = {
+                    landscapeHaptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                    onToggleRepeat()
+                },
                 modifier = Modifier.size(36.dp)
             ) {
                 Icon(
@@ -2807,7 +3109,7 @@ private fun BkmLandscapeBottomControls(
                         RepeatMode.OFF -> Icons.Rounded.Repeat
                     },
                     contentDescription = "Repeat",
-                    tint = if (repeatMode != RepeatMode.OFF) MxBlue else Color(0x77FFFFFF),
+                    tint = repeatTint,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -2826,7 +3128,7 @@ private fun BkmLandscapeBottomControls(
                 Icon(
                     imageVector = Icons.Rounded.SkipPrevious,
                     contentDescription = "Previous",
-                    tint = if (hasPrevious) MxWhite else Color(0x44FFFFFF),
+                    tint = if (hasPrevious) MxWhite else MxWhite.copy(alpha = 0.32f),
                     modifier = Modifier.size(28.dp)
                 )
             }
@@ -2843,13 +3145,21 @@ private fun BkmLandscapeBottomControls(
                 )
             }
 
+            val landscapePlayInteraction = remember { MutableInteractionSource() }
+            val landscapePlayCorner by rememberPlayerExpressivePressCornerRadius(
+                interactionSource = landscapePlayInteraction,
+                defaultRadius = 29.dp,
+                pressedRadius = 18.dp
+            )
             Surface(
                 onClick = onTogglePlayPause,
-                shape = CircleShape,
-                color = MxBlue.copy(alpha = 0.25f),
+                interactionSource = landscapePlayInteraction,
+                shape = RoundedCornerShape(landscapePlayCorner),
+                color = MaterialTheme.colorScheme.primaryContainer,
                 border = BorderStroke(1.5.dp, MxBlue),
-                shadowElevation = 4.dp,
-                modifier = Modifier.size(58.dp)
+                modifier = Modifier
+                    .size(58.dp)
+                    .playerExpressivePressScale(landscapePlayInteraction, pressedScale = 0.90f)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2858,7 +3168,7 @@ private fun BkmLandscapeBottomControls(
                     Icon(
                         imageVector = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         contentDescription = if (isPlaying) "Pause" else "Play",
-                        tint = MxWhite,
+                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
                         modifier = Modifier.size(34.dp)
                     )
                 }
@@ -2884,12 +3194,37 @@ private fun BkmLandscapeBottomControls(
                 Icon(
                     imageVector = Icons.Rounded.SkipNext,
                     contentDescription = "Next",
-                    tint = if (hasNext) MxWhite else Color(0x44FFFFFF),
+                    tint = if (hasNext) MxWhite else MxWhite.copy(alpha = 0.32f),
                     modifier = Modifier.size(28.dp)
                 )
             }
         }
 
+        val landscapeSpeedActive = playbackSpeed != 1.0
+        val landscapeSpeedInteraction = remember { MutableInteractionSource() }
+        val landscapeSpeedCorner by rememberPlayerExpressivePressCornerRadius(
+            interactionSource = landscapeSpeedInteraction,
+            defaultRadius = 12.dp,
+            pressedRadius = 18.dp
+        )
+        val landscapeSpeedBg by animatePlayerColorAsState(
+            targetValue = if (landscapeSpeedActive) MaterialTheme.colorScheme.primaryContainer else MxPillBg,
+            label = "landscapeSpeedBg"
+        )
+        val landscapeSpeedBorder by animatePlayerColorAsState(
+            targetValue = if (landscapeSpeedActive) MxBlue else MaterialTheme.colorScheme.outlineVariant,
+            label = "landscapeSpeedBorder"
+        )
+        val landscapeSpeedText by animatePlayerColorAsState(
+            targetValue = if (landscapeSpeedActive) MaterialTheme.colorScheme.onPrimaryContainer else MxWhite,
+            label = "landscapeSpeedText"
+        )
+        val landscapeResizeInteraction = remember { MutableInteractionSource() }
+        val landscapeResizeCorner by rememberPlayerExpressivePressCornerRadius(
+            interactionSource = landscapeResizeInteraction,
+            defaultRadius = 12.dp,
+            pressedRadius = 18.dp
+        )
         Row(
             modifier = Modifier.align(Alignment.CenterEnd),
             verticalAlignment = Alignment.CenterVertically,
@@ -2897,10 +3232,13 @@ private fun BkmLandscapeBottomControls(
         ) {
             Surface(
                 onClick = onOpenSpeedDialog,
-                shape = RoundedCornerShape(12.dp),
-                color = if (playbackSpeed != 1.0) MxBlue.copy(alpha = 0.3f) else MxPillBg,
-                border = BorderStroke(1.dp, if (playbackSpeed != 1.0) MxBlue else Color(0x66FFFFFF)),
-                modifier = Modifier.height(28.dp)
+                interactionSource = landscapeSpeedInteraction,
+                shape = RoundedCornerShape(landscapeSpeedCorner),
+                color = landscapeSpeedBg,
+                border = BorderStroke(1.dp, landscapeSpeedBorder),
+                modifier = Modifier
+                    .height(28.dp)
+                    .playerExpressivePressScale(landscapeSpeedInteraction, pressedScale = 0.92f)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2910,17 +3248,20 @@ private fun BkmLandscapeBottomControls(
                         text = formatSpeed(playbackSpeed),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (playbackSpeed != 1.0) MxBlue else MxWhite
+                        color = landscapeSpeedText
                     )
                 }
             }
 
             Surface(
                 onClick = onCycleResizeMode,
-                shape = RoundedCornerShape(12.dp),
+                interactionSource = landscapeResizeInteraction,
+                shape = RoundedCornerShape(landscapeResizeCorner),
                 color = MxPillBg,
-                border = BorderStroke(1.dp, Color(0x66FFFFFF)),
-                modifier = Modifier.height(28.dp)
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier
+                    .height(28.dp)
+                    .playerExpressivePressScale(landscapeResizeInteraction, pressedScale = 0.92f)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
@@ -2969,6 +3310,10 @@ private fun BkmPlayerOverflowMenu(
     onDismissRequest: () -> Unit,
     uiState: PlayerUiState,
     sleepTimerMinutes: Int,
+    showCompactTopBarActions: Boolean,
+    orientationMode: OrientationMode,
+    onCycleOrientation: () -> Unit,
+    onEnterPip: (() -> Unit)?,
     onOpenChaptersDialog: () -> Unit,
     onOpenPictureAdjustDialog: () -> Unit,
     onOpenSleepTimerDialog: () -> Unit,
@@ -2985,7 +3330,7 @@ private fun BkmPlayerOverflowMenu(
         offset = DpOffset(x = (-8).dp, y = 6.dp),
         modifier = Modifier
             .background(MxMenuBg)
-            .border(BorderStroke(1.dp, Color(0x28FFFFFF)), RoundedCornerShape(16.dp))
+            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant), RoundedCornerShape(16.dp))
             .width(276.dp)
             .padding(vertical = 4.dp)
     ) {
@@ -3013,11 +3358,11 @@ private fun BkmPlayerOverflowMenu(
             if (uiState.videoWidth > 0 && uiState.videoHeight > 0) {
                 Surface(
                     shape = RoundedCornerShape(6.dp),
-                    color = MxBlue.copy(alpha = 0.22f)
+                    color = MaterialTheme.colorScheme.primaryContainer
                 ) {
                     Text(
                         text = "${uiState.videoHeight}p",
-                        color = MxBlue,
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
@@ -3026,7 +3371,29 @@ private fun BkmPlayerOverflowMenu(
             }
         }
 
-        HorizontalDivider(color = Color(0x1AFFFFFF), modifier = Modifier.padding(horizontal = 12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 12.dp))
+
+        if (showCompactTopBarActions) {
+            MxMenuActionItem(
+                icon = when (orientationMode) {
+                    OrientationMode.LANDSCAPE -> Icons.Rounded.StayCurrentLandscape
+                    OrientationMode.PORTRAIT -> Icons.Rounded.StayCurrentPortrait
+                    OrientationMode.SENSOR -> Icons.Rounded.ScreenRotation
+                },
+                title = "Orientation",
+                trailing = orientationMode.label,
+                onClick = onCycleOrientation
+            )
+            if (onEnterPip != null) {
+                MxMenuActionItem(
+                    icon = Icons.Rounded.PictureInPictureAlt,
+                    title = "Picture-in-Picture",
+                    trailing = null,
+                    onClick = onEnterPip
+                )
+            }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 12.dp))
+        }
 
         if (uiState.chapters.isNotEmpty()) {
             MxMenuActionItem(
@@ -3056,7 +3423,7 @@ private fun BkmPlayerOverflowMenu(
             onCheckedChange = { onToggleNightMode() }
         )
 
-        HorizontalDivider(color = Color(0x12FFFFFF), modifier = Modifier.padding(horizontal = 12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 12.dp))
 
         // Sleep Timer
         MxMenuActionItem(
@@ -3082,7 +3449,7 @@ private fun BkmPlayerOverflowMenu(
             onClick = onResetZoom
         )
 
-        HorizontalDivider(color = Color(0x12FFFFFF), modifier = Modifier.padding(horizontal = 12.dp))
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(horizontal = 12.dp))
 
         // Frame Capture / Screenshot
         MxMenuActionItem(
@@ -3127,7 +3494,7 @@ private fun MxMenuActionItem(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = Color(0x1AFFFFFF),
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
@@ -3151,11 +3518,11 @@ private fun MxMenuActionItem(
                     Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                         shape = RoundedCornerShape(6.dp),
-                        color = MxBlue.copy(alpha = 0.18f)
+                        color = MaterialTheme.colorScheme.primaryContainer
                     ) {
                         Text(
                             text = trailing,
-                            color = MxBlue,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -3189,14 +3556,14 @@ private fun MxMenuToggleItem(
             ) {
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (checked) MxBlue.copy(alpha = 0.22f) else Color(0x1AFFFFFF),
+                    color = if (checked) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
                     modifier = Modifier.size(30.dp)
                 ) {
                     Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
                         Icon(
                             imageVector = icon,
                             contentDescription = null,
-                            tint = if (checked) MxBlue else MxWhite,
+                            tint = if (checked) MaterialTheme.colorScheme.onPrimaryContainer else MxWhite,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -3215,14 +3582,20 @@ private fun MxMenuToggleItem(
                         fontSize = 10.sp
                     )
                 }
+                val switchHaptic = LocalHapticFeedback.current
                 Switch(
                     checked = checked,
-                    onCheckedChange = onCheckedChange,
+                    onCheckedChange = { newVal ->
+                        switchHaptic.performHapticFeedback(
+                            if (newVal) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff
+                        )
+                        onCheckedChange(newVal)
+                    },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = MxWhite,
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = MxBlue,
                         uncheckedThumbColor = MxSubtext,
-                        uncheckedTrackColor = Color(0x33FFFFFF)
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
                     ),
                     modifier = Modifier.height(24.dp)
                 )
@@ -3390,7 +3763,7 @@ private fun MxAudioTracksDialog(
                 }
 
                 Spacer(modifier = Modifier.height(6.dp))
-                HorizontalDivider(color = Color(0x22FFFFFF))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 TextButton(
                     onClick = onOpenDelay,
@@ -3529,7 +3902,7 @@ private fun MxSubtitleTracksDialog(
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
-                HorizontalDivider(color = Color(0x22FFFFFF))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Actions: Open File, Delay, Appearance
                 OutlinedButton(
@@ -3644,20 +4017,20 @@ private fun MxSubtitleAppearanceDialog(
                             shape = RoundedCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (isSelected) MxBlue else Color(0x22FFFFFF)
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                             )
                         ) {
                             Text(
                                 text = label,
                                 fontSize = 11.sp,
-                                color = if (isSelected) MxWhite else Color(0xCCFFFFFF),
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MxSubtext,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                             )
                         }
                     }
                 }
 
-                HorizontalDivider(color = Color(0x22FFFFFF))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Font Color Section
                 Text(
@@ -3685,13 +4058,13 @@ private fun MxSubtitleAppearanceDialog(
                             shape = RoundedCornerShape(4.dp),
                             contentPadding = PaddingValues(0.dp),
                             colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = if (isSelected) MxBlue else Color(0x22FFFFFF)
+                                containerColor = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                             )
                         ) {
                             Text(
                                 text = name,
                                 fontSize = 11.sp,
-                                color = if (isSelected) MxWhite else Color(0xCCFFFFFF),
+                                color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MxSubtext,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
                             )
                         }
@@ -3744,12 +4117,12 @@ private fun MxSpeedDialog(
                 )
                 Surface(
                     shape = RoundedCornerShape(8.dp),
-                    color = if (abs(currentSpeed - 1.0) < 0.01) Color(0x22FFFFFF) else MxBlue.copy(alpha = 0.25f),
-                    border = BorderStroke(1.dp, if (abs(currentSpeed - 1.0) < 0.01) Color(0x33FFFFFF) else MxBlue)
+                    color = if (abs(currentSpeed - 1.0) < 0.01) MaterialTheme.colorScheme.surfaceContainerHighest else MaterialTheme.colorScheme.primaryContainer,
+                    border = BorderStroke(1.dp, if (abs(currentSpeed - 1.0) < 0.01) MaterialTheme.colorScheme.outlineVariant else MxBlue)
                 ) {
                     Text(
                         text = formatSpeed(currentSpeed),
-                        color = if (abs(currentSpeed - 1.0) < 0.01) MxWhite else MxBlue,
+                        color = if (abs(currentSpeed - 1.0) < 0.01) MxWhite else MaterialTheme.colorScheme.onPrimaryContainer,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Bold,
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
@@ -3779,7 +4152,7 @@ private fun MxSpeedDialog(
                             .height(36.dp),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x22FFFFFF))
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
                     ) {
                         Text("-0.05x", fontSize = 12.sp, color = MxWhite, fontWeight = FontWeight.SemiBold)
                     }
@@ -3792,13 +4165,13 @@ private fun MxSpeedDialog(
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(0.dp),
                         colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = if (abs(currentSpeed - 1.0) < 0.01) MxBlue else MxBlue.copy(alpha = 0.22f)
+                            containerColor = if (abs(currentSpeed - 1.0) < 0.01) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest
                         )
                     ) {
                         Text(
                             "1.0x Normal",
                             fontSize = 12.sp,
-                            color = if (abs(currentSpeed - 1.0) < 0.01) MxWhite else MxBlue,
+                            color = if (abs(currentSpeed - 1.0) < 0.01) MaterialTheme.colorScheme.onPrimaryContainer else MxBlue,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -3813,13 +4186,13 @@ private fun MxSpeedDialog(
                             .height(36.dp),
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x22FFFFFF))
+                        colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
                     ) {
                         Text("+0.05x", fontSize = 12.sp, color = MxWhite, fontWeight = FontWeight.SemiBold)
                     }
                 }
 
-                HorizontalDivider(color = Color(0x18FFFFFF))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
                 // Presets grid in 4 columns (2 rows of 4)
                 val chunkedPresets = presets.chunked(4)
@@ -3833,8 +4206,8 @@ private fun MxSpeedDialog(
                             Surface(
                                 onClick = { onSelectSpeed(speed) },
                                 shape = RoundedCornerShape(8.dp),
-                                color = if (isSelected) MxBlue else Color(0x1AFFFFFF),
-                                border = BorderStroke(1.dp, if (isSelected) MxBlue else Color(0x28FFFFFF)),
+                                color = if (isSelected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+                                border = BorderStroke(1.dp, if (isSelected) MxBlue else MaterialTheme.colorScheme.outlineVariant),
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(36.dp)
@@ -3845,7 +4218,7 @@ private fun MxSpeedDialog(
                                 ) {
                                     Text(
                                         text = if (speed == 1.0) "1.0x" else "${speed}x",
-                                        color = if (isSelected) MxWhite else Color(0xDDFFFFFF),
+                                        color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MxSubtext,
                                         fontSize = 12.sp,
                                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
                                     )
@@ -4166,10 +4539,10 @@ private fun MxPlaylistDialog(
                     Surface(
                         onClick = { onSelectIndex(index) },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isCurrent) MxBlue.copy(alpha = 0.22f) else Color(0x12FFFFFF),
+                        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
                         border = BorderStroke(
                             1.dp,
-                            if (isCurrent) MxBlue else Color(0x1EFFFFFF)
+                            if (isCurrent) MxBlue else MaterialTheme.colorScheme.outlineVariant
                         )
                     ) {
                         Row(
@@ -4261,8 +4634,8 @@ private fun MxChaptersDialog(
                     Surface(
                         onClick = { onSelectChapter(chapter.index) },
                         shape = RoundedCornerShape(10.dp),
-                        color = if (isCurrent) MxBlue.copy(alpha = 0.22f) else Color(0x12FFFFFF),
-                        border = BorderStroke(1.dp, if (isCurrent) MxBlue else Color(0x1EFFFFFF))
+                        color = if (isCurrent) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
+                        border = BorderStroke(1.dp, if (isCurrent) MxBlue else MaterialTheme.colorScheme.outlineVariant)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -4381,14 +4754,21 @@ private fun MxPictureSliderRow(
                 fontWeight = FontWeight.Bold
             )
         }
+        val sliderHaptic = LocalHapticFeedback.current
         Slider(
             value = value.toFloat(),
-            onValueChange = { onValueChange(it.roundToInt()) },
+            onValueChange = { raw ->
+                val rounded = raw.roundToInt()
+                if (rounded == 0 && value != 0) {
+                    sliderHaptic.performHapticFeedback(HapticFeedbackType.SegmentTick)
+                }
+                onValueChange(rounded)
+            },
             valueRange = -50f..50f,
             colors = SliderDefaults.colors(
                 thumbColor = MxBlue,
                 activeTrackColor = MxBlue,
-                inactiveTrackColor = Color(0x33FFFFFF)
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest
             )
         )
     }
@@ -4428,7 +4808,7 @@ private fun MxSyncDelayAdjuster(
                 modifier = Modifier.weight(1f).height(32.dp),
                 shape = RoundedCornerShape(4.dp),
                 contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x22FFFFFF))
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
                 Text("-0.5s", fontSize = 11.sp, color = MxWhite)
             }
@@ -4437,7 +4817,7 @@ private fun MxSyncDelayAdjuster(
                 modifier = Modifier.weight(1f).height(32.dp),
                 shape = RoundedCornerShape(4.dp),
                 contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x22FFFFFF))
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
                 Text("-0.1s", fontSize = 11.sp, color = MxWhite)
             }
@@ -4447,16 +4827,16 @@ private fun MxSyncDelayAdjuster(
                 modifier = Modifier.weight(1f).height(32.dp),
                 shape = RoundedCornerShape(4.dp),
                 contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MxBlue.copy(alpha = 0.22f))
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
             ) {
-                Text("Reset", fontSize = 11.sp, color = MxBlue, fontWeight = FontWeight.Bold)
+                Text("Reset", fontSize = 11.sp, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold)
             }
             FilledTonalButton(
                 onClick = { onAdjust(delaySec + 0.1) },
                 modifier = Modifier.weight(1f).height(32.dp),
                 shape = RoundedCornerShape(4.dp),
                 contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x22FFFFFF))
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
                 Text("+0.1s", fontSize = 11.sp, color = MxWhite)
             }
@@ -4465,7 +4845,7 @@ private fun MxSyncDelayAdjuster(
                 modifier = Modifier.weight(1f).height(32.dp),
                 shape = RoundedCornerShape(4.dp),
                 contentPadding = PaddingValues(0.dp),
-                colors = ButtonDefaults.filledTonalButtonColors(containerColor = Color(0x22FFFFFF))
+                colors = ButtonDefaults.filledTonalButtonColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
                 Text("+0.5s", fontSize = 11.sp, color = MxWhite)
             }
@@ -4555,8 +4935,7 @@ private fun VerticalGestureSliderPill(
     Surface(
         color = MxHudBg,
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
-        shadowElevation = 8.dp,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
     ) {
         Column(
@@ -4577,7 +4956,7 @@ private fun VerticalGestureSliderPill(
                     .width(10.dp)
                     .height(148.dp)
                     .clip(RoundedCornerShape(5.dp))
-                    .background(Color(0x38FFFFFF))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest)
             ) {
                 val clampedFraction = fraction.coerceIn(0f, 1f)
                 val fillModifier = Modifier
@@ -4606,7 +4985,7 @@ private fun VerticalGestureSliderPill(
                             .align(Alignment.Center)
                             .fillMaxWidth()
                             .height(1.5.dp)
-                            .background(Color.White.copy(alpha = 0.55f))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.55f))
                     )
                 }
             }
@@ -4640,13 +5019,6 @@ private fun MpvSurfaceCanvas(
 ) {
     var surfaceView by remember { mutableStateOf<SurfaceView?>(null) }
 
-    DisposableEffect(engine) {
-        onDispose {
-            surfaceView?.let { engine.detachFromSurfaceView(it) }
-            surfaceView = null
-        }
-    }
-
     AndroidView(
         modifier = modifier,
         factory = { ctx ->
@@ -4657,8 +5029,10 @@ private fun MpvSurfaceCanvas(
             }
         },
         update = { view ->
-            surfaceView = view
-            engine.attachToSurfaceView(view)
+            if (surfaceView !== view) {
+                surfaceView = view
+                engine.attachToSurfaceView(view)
+            }
         },
         onRelease = { view ->
             engine.detachFromSurfaceView(view)

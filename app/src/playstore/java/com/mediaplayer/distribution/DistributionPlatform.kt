@@ -9,6 +9,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +36,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -62,6 +64,9 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.google.android.play.core.appupdate.AppUpdateManagerFactory
 import com.google.android.play.core.install.model.UpdateAvailability
+import com.mediaplayer.ui.theme.animateExpressiveColorAsState
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 import com.mediaplayer.util.AppReleaseInfo
 import com.mediaplayer.util.AppUpdateManager
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -349,27 +354,47 @@ object DistributionPlatform {
                             val isSelected = selectedProduct?.productId == product.productId
                             val priceLabel = product.oneTimePurchaseOfferDetails?.formattedPrice
                                 ?: product.name
+                            val chipInteraction = remember(product.productId) { MutableInteractionSource() }
+                            val chipCorner by rememberExpressivePressCornerRadius(
+                                interactionSource = chipInteraction,
+                                defaultRadius = 12.dp,
+                                pressedRadius = 18.dp
+                            )
+                            val chipBg by animateExpressiveColorAsState(
+                                targetValue = if (isSelected) {
+                                    MaterialTheme.colorScheme.primaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                },
+                                label = "tipChipBg"
+                            )
+                            val chipBorder by animateExpressiveColorAsState(
+                                targetValue = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outlineVariant
+                                },
+                                label = "tipChipBorder"
+                            )
+                            val chipText by animateExpressiveColorAsState(
+                                targetValue = if (isSelected) {
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                                label = "tipChipText"
+                            )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.primaryContainer
-                                        } else {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        }
-                                    )
-                                    .border(
-                                        1.dp,
-                                        if (isSelected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outlineVariant
-                                        },
-                                        RoundedCornerShape(12.dp)
-                                    )
-                                    .clickable { selectedProduct = product }
+                                    .expressivePressScale(chipInteraction, pressedScale = 0.94f)
+                                    .clip(RoundedCornerShape(chipCorner))
+                                    .background(chipBg)
+                                    .border(1.dp, chipBorder, RoundedCornerShape(chipCorner))
+                                    .clickable(
+                                        interactionSource = chipInteraction,
+                                        indication = ripple()
+                                    ) { selectedProduct = product }
                                     .padding(vertical = 10.dp, horizontal = 4.dp),
                                 contentAlignment = Alignment.Center
                             ) {
@@ -377,11 +402,7 @@ object DistributionPlatform {
                                     text = priceLabel,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (isSelected) {
-                                        MaterialTheme.colorScheme.onPrimaryContainer
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    },
+                                    color = chipText,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
@@ -391,6 +412,13 @@ object DistributionPlatform {
 
                     Spacer(modifier = Modifier.height(12.dp))
 
+                    val sendTipInteraction = remember { MutableInteractionSource() }
+                    val sendTipCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = sendTipInteraction,
+                        defaultRadius = 14.dp,
+                        pressedRadius = 22.dp,
+                        enabled = !isPurchasing && selectedProduct != null
+                    )
                     Button(
                         onClick = {
                             val activity = context.findActivity()
@@ -416,14 +444,19 @@ object DistributionPlatform {
                             }
                         },
                         enabled = !isPurchasing && selectedProduct != null,
+                        interactionSource = sendTipInteraction,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.primary,
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(sendTipCorner),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(46.dp)
+                            .expressivePressScale(
+                                interactionSource = sendTipInteraction,
+                                enabled = !isPurchasing && selectedProduct != null
+                            )
                     ) {
                         if (isPurchasing) {
                             CircularProgressIndicator(
@@ -497,14 +530,22 @@ object DistributionPlatform {
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
+                    val githubInteraction = remember { MutableInteractionSource() }
+                    val githubCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = githubInteraction,
+                        defaultRadius = 14.dp,
+                        pressedRadius = 20.dp
+                    )
                     OutlinedButton(
                         onClick = { AppUpdateManager.openUrl(context, DEVELOPER_GITHUB_PROFILE_URL) },
+                        interactionSource = githubInteraction,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(githubCorner),
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
+                            .expressivePressScale(githubInteraction)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Rounded.Launch,
@@ -516,14 +557,22 @@ object DistributionPlatform {
                         Text("GitHub Profile", fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                     }
 
+                    val rateInteraction = remember { MutableInteractionSource() }
+                    val rateCorner by rememberExpressivePressCornerRadius(
+                        interactionSource = rateInteraction,
+                        defaultRadius = 14.dp,
+                        pressedRadius = 20.dp
+                    )
                     OutlinedButton(
                         onClick = { AppUpdateManager.openPlayStore(context) },
+                        interactionSource = rateInteraction,
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(rateCorner),
                         modifier = Modifier
                             .weight(1f)
                             .height(42.dp)
+                            .expressivePressScale(rateInteraction)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Star,
@@ -538,14 +587,22 @@ object DistributionPlatform {
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                val privacyInteraction = remember { MutableInteractionSource() }
+                val privacyCorner by rememberExpressivePressCornerRadius(
+                    interactionSource = privacyInteraction,
+                    defaultRadius = 14.dp,
+                    pressedRadius = 20.dp
+                )
                 OutlinedButton(
                     onClick = { AppUpdateManager.openUrl(context, PRIVACY_POLICY_URL) },
+                    interactionSource = privacyInteraction,
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(privacyCorner),
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(40.dp)
+                        .expressivePressScale(privacyInteraction)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.PrivacyTip,

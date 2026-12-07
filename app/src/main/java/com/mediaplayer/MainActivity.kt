@@ -28,6 +28,7 @@ import androidx.lifecycle.lifecycleScope
 import com.mediaplayer.data.MediaLibraryRepository
 import com.mediaplayer.playback.MediaPlayerManager
 import com.mediaplayer.ui.MainMediaPlayerScreen
+import com.mediaplayer.ui.theme.AppThemeMode
 import com.mediaplayer.ui.theme.MediaPlayerTheme
 import com.mediaplayer.util.AppSettingsManager
 import com.mediaplayer.util.HighRefreshRateManager
@@ -124,7 +125,11 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val pitchBlackEnabled by AppSettingsManager.pitchBlackThemeFlow(this).collectAsState()
-            MediaPlayerTheme(oledMode = pitchBlackEnabled) {
+            val themeModePref by AppSettingsManager.themeModeFlow(this).collectAsState()
+            MediaPlayerTheme(
+                themeMode = AppThemeMode.fromPreference(themeModePref),
+                oledMode = pitchBlackEnabled
+            ) {
                 MainContent(
                     repository = repository,
                     vaultRepository = vaultRepository,

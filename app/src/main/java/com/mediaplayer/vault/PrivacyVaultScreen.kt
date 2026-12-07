@@ -1,30 +1,37 @@
 package com.mediaplayer.vault
 
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -35,7 +42,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
-import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.DeleteForever
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
@@ -80,8 +86,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -91,6 +99,10 @@ import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.mediaplayer.data.MediaItemModel
+import com.mediaplayer.ui.theme.LocalReducedMotion
+import com.mediaplayer.ui.theme.expressivePressScale
+import com.mediaplayer.ui.theme.reducedMotionFadeTransform
+import com.mediaplayer.ui.theme.rememberExpressivePressCornerRadius
 import com.mediaplayer.ui.video.formatTimeMs
 import kotlinx.coroutines.launch
 import java.io.File
@@ -196,11 +208,16 @@ fun PrivacyVaultScreen(
         }
     }
 
+    val haptic = LocalHapticFeedback.current
+    val navBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
+            .windowInsetsPadding(
+                WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+            )
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             // Header Bar
@@ -212,12 +229,17 @@ fun PrivacyVaultScreen(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    val backInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .size(38.dp)
+                            .expressivePressScale(backInteraction, pressedScale = 0.90f)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.surfaceContainerHighest)
-                            .clickable { onBack() },
+                            .clickable(
+                                interactionSource = backInteraction,
+                                indication = androidx.compose.material3.ripple()
+                            ) { onBack() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
@@ -258,12 +280,17 @@ fun PrivacyVaultScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     // Add / Import button
+                    val addInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .size(38.dp)
+                            .expressivePressScale(addInteraction, pressedScale = 0.90f)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.primaryContainer)
-                            .clickable {
+                            .clickable(
+                                interactionSource = addInteraction,
+                                indication = androidx.compose.material3.ripple()
+                            ) {
                                 addFilesLauncher.launch(arrayOf("video/*", "audio/*"))
                             },
                         contentAlignment = Alignment.Center
@@ -277,12 +304,18 @@ fun PrivacyVaultScreen(
                     }
 
                     // Lock button
+                    val lockInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
                             .size(38.dp)
+                            .expressivePressScale(lockInteraction, pressedScale = 0.90f)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.secondaryContainer)
-                            .clickable {
+                            .clickable(
+                                interactionSource = lockInteraction,
+                                indication = androidx.compose.material3.ripple()
+                            ) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 securityManager.lock()
                                 onLockVault()
                             },
@@ -342,84 +375,104 @@ fun PrivacyVaultScreen(
                 )
             }
 
-            // Content Area
-            if (isLoading) {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
-                }
-            } else if ((selectedTab == 0 && videos.isEmpty()) || (selectedTab == 1 && audios.isEmpty())) {
-                // Empty Vault state
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Box(
+            // Content Area (Smooth loading -> empty -> content transition)
+            val isReducedMotion = LocalReducedMotion.current
+            val isEmptyForTab = (selectedTab == 0 && videos.isEmpty()) || (selectedTab == 1 && audios.isEmpty())
+            val vaultFadeIn = MaterialTheme.motionScheme.defaultEffectsSpec<Float>()
+            val vaultFadeOut = MaterialTheme.motionScheme.fastEffectsSpec<Float>()
+            AnimatedContent(
+                targetState = Triple(isLoading, selectedTab, isEmptyForTab),
+                transitionSpec = {
+                    if (isReducedMotion) {
+                        reducedMotionFadeTransform()
+                    } else {
+                        fadeIn(vaultFadeIn) togetherWith fadeOut(vaultFadeOut)
+                    }
+                },
+                label = "VaultContentStateTransition"
+            ) { (loading, activeTab, emptyTab) ->
+                if (loading) {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator(color = MaterialTheme.colorScheme.primary, modifier = Modifier.size(36.dp))
+                    }
+                } else if (emptyTab) {
+                    // Empty Vault state
+                    Column(
                         modifier = Modifier
-                            .size(72.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primaryContainer),
-                        contentAlignment = Alignment.Center
+                            .fillMaxSize()
+                            .navigationBarsPadding()
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Security,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
+                        Box(
+                            modifier = Modifier
+                                .size(72.dp)
+                                .clip(CircleShape)
+                                .background(MaterialTheme.colorScheme.primaryContainer),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Security,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                modifier = Modifier.size(36.dp)
+                            )
+                        }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                    Text(
-                        text = if (selectedTab == 0) "No Private Videos" else "No Private Audio",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-
-                    Spacer(modifier = Modifier.height(6.dp))
-
-                    Text(
-                        text = "Files moved to the Privacy Vault are removed from public MediaStore and completely hidden from other apps and galleries.",
-                        fontSize = 12.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        lineHeight = 16.sp
-                    )
-
-                    Spacer(modifier = Modifier.height(20.dp))
-
-                    Button(
-                        onClick = {
-                            addFilesLauncher.launch(if (selectedTab == 0) arrayOf("video/*") else arrayOf("audio/*"))
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ),
-                        shape = RoundedCornerShape(12.dp)
-                    ) {
-                        Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
                         Text(
-                            text = if (selectedTab == 0) "Import Videos" else "Import Audio",
-                            color = MaterialTheme.colorScheme.onPrimary,
-                            fontWeight = FontWeight.Bold
+                            text = if (activeTab == 0) "No Private Videos" else "No Private Audio",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
+
+                        Spacer(modifier = Modifier.height(6.dp))
+
+                        Text(
+                            text = "Files moved to the Privacy Vault are removed from public MediaStore and completely hidden from other apps and galleries.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            lineHeight = 16.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        Button(
+                            onClick = {
+                                addFilesLauncher.launch(if (activeTab == 0) arrayOf("video/*") else arrayOf("audio/*"))
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Icon(Icons.Rounded.Add, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (activeTab == 0) "Import Videos" else "Import Audio",
+                                color = MaterialTheme.colorScheme.onPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
-                }
-            } else {
-                if (selectedTab == 0) {
+                } else if (activeTab == 0) {
                     val videoKeys = remember(videos) {
                         com.mediaplayer.ui.components.deduplicateLazyKeys(videos) { it.id }
                     }
                     // Videos Grid
                     LazyVerticalGrid(
                         columns = GridCells.Fixed(2),
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 12.dp,
+                            bottom = 12.dp + navBottomPadding
+                        ),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                         modifier = Modifier.fillMaxSize()
@@ -438,7 +491,12 @@ fun PrivacyVaultScreen(
                     }
                     // Audio List
                     LazyColumn(
-                        contentPadding = PaddingValues(12.dp),
+                        contentPadding = PaddingValues(
+                            start = 12.dp,
+                            end = 12.dp,
+                            top = 12.dp,
+                            bottom = 12.dp + navBottomPadding
+                        ),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier.fillMaxSize()
                     ) {
@@ -565,6 +623,7 @@ fun PrivacyVaultScreen(
             confirmButton = {
                 Button(
                     onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                         val target = item
                         itemToDeletePermanently = null
                         scope.launch {
@@ -623,12 +682,24 @@ private fun VaultVideoCard(
     onOptions: () -> Unit
 ) {
     val context = LocalContext.current
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardCorner by rememberExpressivePressCornerRadius(
+        interactionSource = interactionSource,
+        defaultRadius = 14.dp,
+        pressedRadius = 20.dp
+    )
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onPlay),
+            .expressivePressScale(interactionSource, pressedScale = 0.97f)
+            .clip(RoundedCornerShape(cardCorner))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onPlay
+            ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(cardCorner),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Column {
@@ -648,6 +719,7 @@ private fun VaultVideoCard(
                 AsyncImage(
                     model = ImageRequest.Builder(context.applicationContext)
                         .data(thumbnailFile)
+                        .size(480, 270)
                         .crossfade(true)
                         .build(),
                     contentDescription = null,
@@ -661,13 +733,13 @@ private fun VaultVideoCard(
                         .padding(6.dp)
                         .align(Alignment.TopStart)
                         .clip(CircleShape)
-                        .background(Color(0xCC000000))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f))
                         .padding(4.dp)
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Lock,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.size(12.dp)
                     )
                 }
@@ -679,14 +751,14 @@ private fun VaultVideoCard(
                             .padding(6.dp)
                             .align(Alignment.BottomEnd)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xCC000000))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.88f))
                             .padding(horizontal = 4.dp, vertical = 2.dp)
                     ) {
                         Text(
                             text = formatTimeMs(item.durationMs),
                             fontSize = 10.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                 }
@@ -737,12 +809,24 @@ private fun VaultAudioCard(
     onPlay: () -> Unit,
     onOptions: () -> Unit
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
+    val cardCorner by rememberExpressivePressCornerRadius(
+        interactionSource = interactionSource,
+        defaultRadius = 14.dp,
+        pressedRadius = 18.dp
+    )
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onPlay),
+            .expressivePressScale(interactionSource, pressedScale = 0.98f)
+            .clip(RoundedCornerShape(cardCorner))
+            .clickable(
+                interactionSource = interactionSource,
+                indication = androidx.compose.material3.ripple(),
+                onClick = onPlay
+            ),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(cardCorner),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
     ) {
         Row(

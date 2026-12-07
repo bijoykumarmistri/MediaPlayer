@@ -59,13 +59,23 @@ class MediaPlayerApplication : Application(), ImageLoaderFactory {
         // Note: playerManager initializes ExoPlayer and MediaSession lazily on-demand
         // to ensure zero main-thread blocking during cold application startup.
 
-        // Asynchronously warm up the media file cache, preferences, Coil ImageLoader, and FFmpeg native decoder off the main thread
+        // Asynchronously warm up the media file cache and preferences off the main thread,
+        // and defer heavy native/audio probing until after cold-start Frame 1 settles.
         CoroutineScope(Dispatchers.IO).launch {
             com.mediaplayer.util.AppSettingsManager.pitchBlackThemeFlow(this@MediaPlayerApplication)
             playerManager.historyManager.getLastTab()
-            coil.Coil.imageLoader(this@MediaPlayerApplication)
             repository.preloadCache()
+            kotlinx.coroutines.delay(kotlin.time.Duration.parse("1500ms"))
+            coil.Coil.imageLoader(this@MediaPlayerApplication)
             warmAudioDecoderLibraries()
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                android.os.Looper.myQueue().addIdleHandler {
+                    if (!playerManager.isPlayerInitialized) {
+                        runCatching { playerManager.ensureInitialized() }
+                    }
+                    false
+                }
+            }
         }
     }
 
@@ -80,14 +90,6 @@ class MediaPlayerApplication : Application(), ImageLoaderFactory {
                 androidx.media3.common.AudioAttributes.DEFAULT,
                 null
             )
-        }
-        runCatching {
-            androidx.media3.exoplayer.DefaultRenderersFactory(this)
-                .setExtensionRendererMode(androidx.media3.exoplayer.DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-                .setEnableDecoderFallback(true)
-            androidx.media3.extractor.DefaultExtractorsFactory()
-                .setConstantBitrateSeekingEnabled(true)
-            androidx.media3.exoplayer.DefaultLoadControl.Builder().build()
         }
     }
 
@@ -119,12 +121,14 @@ class MediaPlayerApplication : Application(), ImageLoaderFactory {
         super.onTrimMemory(level)
         com.mediaplayer.util.AudioArtworkFetcher.clearMemoryCache()
         com.mediaplayer.util.VideoThumbnailFetcher.clearMemoryCache()
+        runCatching { coil.Coil.imageLoader(this).memoryCache?.trimMemory(level) }
     }
 
     override fun onLowMemory() {
         super.onLowMemory()
         com.mediaplayer.util.AudioArtworkFetcher.clearMemoryCache()
         com.mediaplayer.util.VideoThumbnailFetcher.clearMemoryCache()
+        runCatching { coil.Coil.imageLoader(this).memoryCache?.clear() }
     }
 
     companion object {
