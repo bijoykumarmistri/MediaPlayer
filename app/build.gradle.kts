@@ -85,6 +85,11 @@ android {
         abortOnError = true
         checkDependencies = false
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
+    }
 }
 
 dependencies {
